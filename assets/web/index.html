@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Tonic — Live Key &amp; Chord Detection</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0b0d12" />
@@ -51,10 +51,14 @@
               <button type="button" class="pill-btn small" id="program-sort" aria-label="Sort programs"></button>
             </div>
             <ul class="program-list" id="program-list" role="listbox" aria-label="Programs"></ul>
+            <div class="program-menu-foot">
+              <button type="button" class="pill-btn" id="program-export">Sync, export &amp; backup…</button>
+            </div>
           </div>
 
           <div class="sets-sub">
             <span class="label sets-count" id="program-count"></span>
+            <button type="button" class="sync-ind" id="sync-ind" hidden></button>
             <button type="button" class="pill-btn small" id="set-add-top">+ Set</button>
             <nav class="set-jumps" id="set-jumps" aria-label="Jump to set"></nav>
             <button type="button" class="pill-btn danger" id="program-delete" hidden>Delete program</button>
@@ -135,6 +139,53 @@
         <input class="song-add-title" id="share-new-title" type="text" maxlength="80" placeholder="Or a new song: title" aria-label="New song title" autocomplete="off" />
         <button type="submit" class="pill-btn primary">Add</button>
       </form>
+    </section>
+
+    <!-- Export: set list / songbook as PDF, backup file, import. -->
+    <section class="sheet export" id="export" role="dialog" aria-modal="true" aria-labelledby="export-title" hidden>
+      <header class="sheet-head">
+        <button type="button" class="icon-btn" id="export-back" aria-label="Back">←</button>
+        <div class="sheet-titles">
+          <h2 class="sheet-title" id="export-title">Sync, export &amp; backup</h2>
+          <p class="sheet-sub" id="export-sub"></p>
+        </div>
+      </header>
+      <div class="export-body">
+        <h3 class="export-h" id="sync-h" hidden>Sync between devices</h3>
+        <div class="sync-box" id="sync-box" hidden></div>
+        <h3 class="export-h">Document (PDF)</h3>
+        <div class="export-opts">
+          <button type="button" class="export-opt" id="export-setlist">
+            <span class="export-opt-name">Set list</span>
+            <span class="export-opt-desc">The songs in order, with each song's key and chords. One page to print or hand out.</span>
+          </button>
+          <button type="button" class="export-opt" id="export-songbook">
+            <span class="export-opt-name">Songbook</span>
+            <span class="export-opt-desc">The set list, then every song's chord sheet on its own page, in the key you'll play it.</span>
+          </button>
+        </div>
+        <h3 class="export-h">Backup file</h3>
+        <div class="export-opts">
+          <button type="button" class="export-opt" id="export-backup-one">
+            <span class="export-opt-name">This program</span>
+            <span class="export-opt-desc" id="export-backup-one-desc"></span>
+          </button>
+          <button type="button" class="export-opt" id="export-backup-all">
+            <span class="export-opt-name">All programs</span>
+            <span class="export-opt-desc" id="export-backup-all-desc"></span>
+          </button>
+        </div>
+        <h3 class="export-h">Import</h3>
+        <div class="export-opts">
+          <button type="button" class="export-opt" id="export-import">
+            <span class="export-opt-name">Import a backup file…</span>
+            <span class="export-opt-desc">Load programs saved from Tonic on another device. You'll see what changes before anything is replaced.</span>
+          </button>
+        </div>
+        <input type="file" id="import-input" accept=".json,application/json" hidden />
+        <div class="import-preview" id="import-preview" hidden></div>
+        <p class="export-status" id="export-status" aria-live="polite"></p>
+      </div>
     </section>
 
     <footer class="dock">
@@ -221,6 +272,9 @@
 
     <p class="similar" data-field="similarBlock"><span class="label">Also</span> <span data-field="similar">—</span></p>
   </template>
+
+  <!-- Filled in just before printing a set list / songbook (see style.css @media print). -->
+  <div id="print-doc"></div>
 
   <script type="module" src="/app.js"></script>
 </body>

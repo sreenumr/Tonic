@@ -809,6 +809,7 @@ function saveSets() {
   } catch (e) {
     setStatus("sets", "Couldn't save on this device", true);
   }
+  syncAfterSave(); // no-op unless sync is on (see the end of this file)
 }
 
 /**
@@ -1905,50 +1906,78 @@ function chordBadge(chord, key, plan) {
   return span;
 }
 
-function renderSheetBody() {
-  const song = sheetUI.song;
-  const sheet = song.sheet;
+/**
+ * Builds a song's chord sheet (in the song's current key) into `container`.
+ * Lines are grouped into blocks - a stanza, or a [Section] label with the
+ * stanza under it - so the wide multi-column layout and printing never split
+ * one. `interactive` makes chords tappable (edit in place).
+ */
+function buildSheet(container, song, interactive) {
   const key = song.key;
-  const shift = mod12(key.pc - sheet.key.pc);
+  const shift = mod12(key.pc - song.sheet.key.pc);
   const plan = songPlan(song);
-  sheetEls.sub.textContent =
-    (shift ? "Written in " + keyName(sheet.key).replace(" major", "").replace(" minor", "m") + " · " : "") + sheetUI.set.name + " · #" + (sheetUI.index + 1);
-  sheetEls.body.innerHTML = "";
-  for (const line of parseSheet(sheet.text)) {
+  let block = null;
+  let afterLabel = false;
+  const newBlock = () => {
+    block = document.createElement("div");
+    block.className = "sheet-block";
+    container.appendChild(block);
+  };
+  for (const line of parseSheet(song.sheet.text)) {
     const div = document.createElement("div");
     if (line.type === "blank") {
       div.className = "sheet-blank";
-    } else if (line.type === "label") {
+      if (block) block.appendChild(div);
+      if (!afterLabel) block = null; // the next stanza starts a new block (a label keeps its stanza)
+      continue;
+    }
+    if (line.type === "label") {
+      newBlock();
       div.className = "sheet-label";
       div.textContent = line.text;
-    } else {
-      div.className = "sheet-line" + (line.type === "chords" ? " chords-only" : "") + (line.segs.some((s) => s.chord) ? " has-chords" : "");
-      for (const seg of line.segs) {
-        if (!seg.chord) {
-          div.appendChild(document.createTextNode(seg.text));
-          continue;
-        }
-        // The chord sits above the first word after it; the rest of the
-        // text flows (and wraps) normally.
-        const m = /^(\S*)([\s\S]*)$/.exec(seg.text);
-        const anchor = document.createElement("span");
-        anchor.className = "sheet-seg";
-        const shown = transposeChord(seg.chord, shift);
-        const badge = chordBadge(shown, key, plan);
+      block.appendChild(div);
+      afterLabel = true;
+      continue;
+    }
+    if (!block) newBlock();
+    afterLabel = false;
+    div.className = "sheet-line" + (line.type === "chords" ? " chords-only" : "") + (line.segs.some((s) => s.chord) ? " has-chords" : "");
+    for (const seg of line.segs) {
+      if (!seg.chord) {
+        div.appendChild(document.createTextNode(seg.text));
+        continue;
+      }
+      // The chord sits above the first word after it; the rest of the
+      // text flows (and wraps) normally.
+      const m = /^(\S*)([\s\S]*)$/.exec(seg.text);
+      const anchor = document.createElement("span");
+      anchor.className = "sheet-seg";
+      const shown = transposeChord(seg.chord, shift);
+      const badge = chordBadge(shown, key, plan);
+      if (interactive) {
         badge.setAttribute("role", "button");
         badge.tabIndex = 0;
         badge.addEventListener("click", () => openChordEdit(seg.src, shown));
-        anchor.appendChild(badge);
-        const word = document.createElement("span");
-        word.className = "sheet-word";
-        word.textContent = m[1] || " ";
-        anchor.appendChild(word);
-        div.appendChild(anchor);
-        if (m[2]) div.appendChild(document.createTextNode(m[2]));
       }
+      anchor.appendChild(badge);
+      const word = document.createElement("span");
+      word.className = "sheet-word";
+      word.textContent = m[1] || " ";
+      anchor.appendChild(word);
+      div.appendChild(anchor);
+      if (m[2]) div.appendChild(document.createTextNode(m[2]));
     }
-    sheetEls.body.appendChild(div);
+    block.appendChild(div);
   }
+}
+
+function renderSheetBody() {
+  const song = sheetUI.song;
+  const shift = mod12(song.key.pc - song.sheet.key.pc);
+  sheetEls.sub.textContent =
+    (shift ? "Written in " + keyName(song.sheet.key).replace(" major", "").replace(" minor", "m") + " · " : "") + sheetUI.set.name + " · #" + (sheetUI.index + 1);
+  sheetEls.body.innerHTML = "";
+  buildSheet(sheetEls.body, song, true);
   applySheetFit();
 }
 
@@ -2000,6 +2029,7 @@ function openSheet(song, set, index, opts = {}) {
   renderSheetKey();
   sheetEls.root.hidden = false;
   sheetEls.body.scrollTop = 0;
+  sheetEls.body.scrollLeft = 0;
   showSheetMode(typeof opts.text === "string" || !(song.sheet && song.sheet.text && song.sheet.text.trim()));
   if (typeof opts.text === "string") {
     // Shared in: prefill, and let "written in" follow the shared chords.
@@ -2329,23 +2359,62 @@ chordEditEls.form.addEventListener("submit", (e) => {
 
 const sheetPageEl = document.getElementById("sheet-page");
 const sheetFitBtn = document.getElementById("sheet-fit");
-const SHEET_FONT = 16; // px, the normal size (style.css .sheet-body)
 const SHEET_FONT_MIN = 12; // never shrink below this - it has to stay readable on a stand
+const SHEET_FONT_GROW = 1.5; // wide screens: Fit may also enlarge a short song, up to this x the normal size
+// Wide screens (desktop, tablet landscape) lay the sheet out in columns
+// that flow left to right, like a songbook; pages turn sideways. Phones
+// (even in landscape - too short) keep the single scrolling column.
+const WIDE_SHEET = window.matchMedia("(min-width: 900px) and (min-height: 500px)");
+
+function sheetWide() {
+  return WIDE_SHEET.matches;
+}
 
 /** Lines kept from the previous screen when turning a page, so you don't lose your place. */
 function sheetOverlap() {
   return Math.round(parseFloat(getComputedStyle(sheetEls.body).fontSize) * 1.45 * 2);
 }
 
+/** Wide layout: one column's width including its gap, and how many are on screen. */
+function sheetColumns() {
+  const b = sheetEls.body;
+  const cs = getComputedStyle(b);
+  const gap = parseFloat(cs.columnGap) || 0;
+  const inner = b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const first = b.querySelector(".sheet-block");
+  const col = (first ? first.getBoundingClientRect().width : inner) + gap;
+  return { col, cols: Math.max(1, Math.round((inner + gap) / col)) };
+}
+
+function sheetOverflows() {
+  const b = sheetEls.body;
+  return sheetWide() ? b.scrollWidth > b.clientWidth + 2 : b.scrollHeight > b.clientHeight + 2;
+}
+
+/** How far one page turn moves: a screen less two lines, or (wide) all but the last column. */
+function sheetStep() {
+  if (!sheetWide()) return Math.max(1, sheetEls.body.clientHeight - sheetOverlap());
+  const { col, cols } = sheetColumns();
+  return col * Math.max(1, cols - 1);
+}
+
 function updateSheetPage() {
   const b = sheetEls.body;
-  const step = Math.max(1, b.clientHeight - sheetOverlap());
-  const pages = b.scrollHeight <= b.clientHeight + 2 ? 1 : 1 + Math.ceil((b.scrollHeight - b.clientHeight) / step);
-  const page = b.scrollTop + b.clientHeight >= b.scrollHeight - 2 ? pages : 1 + Math.round(b.scrollTop / step);
+  const wide = sheetWide();
+  const pos = wide ? b.scrollLeft : b.scrollTop;
+  const view = wide ? b.clientWidth : b.clientHeight;
+  const total = wide ? b.scrollWidth : b.scrollHeight;
+  const step = sheetStep();
+  const pages = total <= view + 2 ? 1 : 1 + Math.ceil((total - view - 2) / step);
+  const page = pos + view >= total - 2 ? pages : 1 + Math.round(pos / step);
   sheetPageEl.textContent = pages > 1 ? page + " / " + pages : "";
 }
 
-/** Shrinks the text (down to SHEET_FONT_MIN) until the whole sheet fits without scrolling. */
+/**
+ * Sizes the text so the whole sheet fits without turning: shrinks it (down
+ * to SHEET_FONT_MIN), and on wide screens also grows a short song to fill
+ * the screen.
+ */
 function applySheetFit() {
   const song = sheetUI.song;
   const b = sheetEls.body;
@@ -2353,24 +2422,40 @@ function applySheetFit() {
   sheetFitBtn.setAttribute("aria-pressed", fit ? "true" : "false");
   sheetFitBtn.classList.toggle("on", fit);
   b.style.fontSize = "";
-  if (fit && b.clientHeight && b.scrollHeight > b.clientHeight) {
-    let lo = SHEET_FONT_MIN;
-    let hi = SHEET_FONT;
-    for (let k = 0; k < 7; k++) {
-      const mid = (lo + hi) / 2;
-      b.style.fontSize = mid + "px";
-      if (b.scrollHeight > b.clientHeight) hi = mid;
-      else lo = mid;
+  if (fit && b.clientHeight) {
+    const base = parseFloat(getComputedStyle(b).fontSize);
+    const max = sheetWide() ? base * SHEET_FONT_GROW : base;
+    b.style.fontSize = max + "px";
+    if (sheetOverflows()) {
+      let lo = SHEET_FONT_MIN;
+      let hi = max;
+      for (let k = 0; k < 8; k++) {
+        const mid = (lo + hi) / 2;
+        b.style.fontSize = mid + "px";
+        if (sheetOverflows()) hi = mid;
+        else lo = mid;
+      }
+      b.style.fontSize = lo + "px";
     }
-    b.style.fontSize = lo + "px";
+  }
+  if (sheetWide()) {
+    // Keep the view on a column boundary after the layout changed.
+    const { col } = sheetColumns();
+    b.scrollLeft = Math.round(b.scrollLeft / col) * col;
   }
   updateSheetPage();
 }
 
 function turnSheetPage(dir) {
   const b = sheetEls.body;
-  if (b.scrollHeight <= b.clientHeight + 2) return;
-  b.scrollBy({ top: dir * (b.clientHeight - sheetOverlap()), behavior: "smooth" });
+  if (!sheetOverflows()) return;
+  if (sheetWide()) {
+    const { col } = sheetColumns();
+    const target = Math.round((b.scrollLeft + dir * sheetStep()) / col) * col;
+    b.scrollTo({ left: Math.max(0, Math.min(target, b.scrollWidth - b.clientWidth)), behavior: "smooth" });
+  } else {
+    b.scrollBy({ top: dir * sheetStep(), behavior: "smooth" });
+  }
   // A brief glow on the edge you're moving toward, so the tap visibly registered.
   sheetEls.root.classList.remove("turn-next", "turn-prev");
   void sheetEls.root.offsetWidth;
@@ -2380,10 +2465,26 @@ function turnSheetPage(dir) {
 sheetEls.body.addEventListener("click", (e) => {
   if (e.target.closest(".sc")) return; // tapping a chord edits it
   const r = sheetEls.body.getBoundingClientRect();
-  turnSheetPage(e.clientY > r.top + r.height / 2 ? 1 : -1);
+  if (sheetWide()) turnSheetPage(e.clientX > r.left + r.width / 2 ? 1 : -1);
+  else turnSheetPage(e.clientY > r.top + r.height / 2 ? 1 : -1);
 });
 sheetEls.body.addEventListener("scroll", () => requestAnimationFrame(updateSheetPage), { passive: true });
 sheetEls.root.addEventListener("animationend", () => sheetEls.root.classList.remove("turn-next", "turn-prev"));
+
+// Wide layout scrolls sideways: a mouse wheel turns the page instead.
+let wheelTurnAt = 0;
+sheetEls.body.addEventListener(
+  "wheel",
+  (e) => {
+    if (!sheetWide() || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - wheelTurnAt < 400) return;
+    wheelTurnAt = now;
+    turnSheetPage(e.deltaY > 0 ? 1 : -1);
+  },
+  { passive: false },
+);
 
 // Bluetooth page-turner pedals act as keyboards (PageDown / arrows / space).
 document.addEventListener("keydown", (e) => {
@@ -2407,3 +2508,974 @@ sheetFitBtn.addEventListener("click", () => {
 window.addEventListener("resize", () => {
   if (!sheetEls.root.hidden && !sheetUI.editing) applySheetFit();
 });
+
+// ---------- Export: set list / songbook PDF, backup file, import ----------
+
+const exportEls = {
+  root: document.getElementById("export"),
+  back: document.getElementById("export-back"),
+  sub: document.getElementById("export-sub"),
+  oneDesc: document.getElementById("export-backup-one-desc"),
+  allDesc: document.getElementById("export-backup-all-desc"),
+  input: document.getElementById("import-input"),
+  preview: document.getElementById("import-preview"),
+  status: document.getElementById("export-status"),
+};
+const printDoc = document.getElementById("print-doc");
+const BACKUP_KIND = "tonic-backup";
+
+function songCount(prog) {
+  return prog.sets.reduce((n, s) => n + s.songs.length, 0);
+}
+
+function hasSheet(song) {
+  return !!(song.sheet && song.sheet.text && song.sheet.text.trim());
+}
+
+function exportStatus(text, isError) {
+  exportEls.status.textContent = text || "";
+  exportEls.status.classList.toggle("error", !!isError);
+}
+
+function openExport() {
+  closeProgramMenu();
+  const prog = activeProgram();
+  const all = progData.programs;
+  exportEls.sub.textContent = prog.name || "Untitled program";
+  exportEls.oneDesc.textContent =
+    "“" + (prog.name || "Untitled program") + "” (" + plural(songCount(prog), "song") + ") as a file you can import on another device.";
+  exportEls.allDesc.textContent =
+    "Everything on this device: " + plural(all.length, "program") + ", " + plural(all.reduce((n, p) => n + songCount(p), 0), "song") + ".";
+  exportEls.preview.hidden = true;
+  exportStatus("");
+  exportEls.root.hidden = false;
+  // So the phone's back button closes this instead of leaving the app.
+  try {
+    history.pushState({ exportOpen: true }, "");
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function closeExport(fromHistory) {
+  if (exportEls.root.hidden) return;
+  exportEls.root.hidden = true;
+  if (!fromHistory && history.state && history.state.exportOpen) history.back();
+}
+
+document.getElementById("program-export").addEventListener("click", openExport);
+exportEls.back.addEventListener("click", () => closeExport(false));
+window.addEventListener("popstate", () => closeExport(true));
+
+function fileSafe(name) {
+  return (name || "Untitled").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Untitled";
+}
+
+function todayStamp() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+/** Saves a text file: the share sheet on Android, a download on desktop. */
+function saveTextFile(name, mime, text) {
+  if (window.AndroidAudio && typeof window.AndroidAudio.saveFile === "function") {
+    window.AndroidAudio.saveFile(name, mime, text);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function exportBackup(programs, name) {
+  const data = { kind: BACKUP_KIND, version: 1, exportedAt: Date.now(), programs };
+  saveTextFile(name, "application/json", JSON.stringify(data, null, 2));
+  exportStatus("Saved " + name);
+}
+
+document.getElementById("export-backup-one").addEventListener("click", () => {
+  const prog = activeProgram();
+  exportBackup([prog], "Tonic - " + fileSafe(prog.name) + " - " + todayStamp() + ".json");
+});
+document.getElementById("export-backup-all").addEventListener("click", () => {
+  exportBackup(progData.programs, "Tonic backup - " + todayStamp() + ".json");
+});
+
+// --- Import ---
+
+function validKey(k) {
+  return k && Number.isInteger(k.pc) && k.pc >= 0 && k.pc < 12 ? { pc: k.pc, minor: !!k.minor } : null;
+}
+
+/** Checks and tidies programs read from a backup file; null if it isn't one. */
+function cleanImported(data) {
+  if (!data || data.kind !== BACKUP_KIND || !Array.isArray(data.programs)) return null;
+  const programs = [];
+  for (const p of data.programs) {
+    if (!p || typeof p.id !== "string" || !Array.isArray(p.sets)) continue;
+    const sets = [];
+    for (const s of p.sets) {
+      if (!s || !Array.isArray(s.songs)) continue;
+      const songs = [];
+      for (const song of s.songs) {
+        const key = song && validKey(song.key);
+        if (!key || typeof song.title !== "string") continue;
+        const clean = { ...song, id: typeof song.id === "string" ? song.id : newId(), key };
+        if (Array.isArray(song.plan)) clean.plan = song.plan.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+        delete clean.sheet;
+        if (song.sheet) {
+          const sk = validKey(song.sheet.key);
+          if (typeof song.sheet.text === "string" && sk) clean.sheet = { text: song.sheet.text, key: sk, fit: !!song.sheet.fit };
+        }
+        songs.push(clean);
+      }
+      sets.push({ id: typeof s.id === "string" ? s.id : newId(), name: typeof s.name === "string" ? s.name : "Set " + (sets.length + 1), songs });
+    }
+    if (!sets.length) sets.push(newSet(1));
+    programs.push({
+      id: p.id,
+      name: typeof p.name === "string" ? p.name : "Imported program",
+      createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+      sets,
+    });
+  }
+  return programs.length ? programs : null;
+}
+
+function showImportPreview(programs, fileName) {
+  const box = exportEls.preview;
+  box.innerHTML = "";
+  const from = el("p", "import-item-meta", "From " + fileName + ":");
+  from.style.margin = "0 0 10px";
+  const list = el("ul");
+  for (const p of programs) {
+    const existing = progData.programs.find((q) => q.id === p.id);
+    const li = el("li");
+    li.append(
+      el("span", "import-item-name", p.name || "Untitled program"),
+      el(
+        "span",
+        "import-item-meta" + (existing ? " replace" : ""),
+        plural(p.sets.length, "set") + " · " + plural(songCount(p), "song") +
+          (existing ? " · replaces the copy on this device (" + plural(songCount(existing), "song") + ")" : " · new"),
+      ),
+    );
+    list.appendChild(li);
+  }
+  const actions = el("div", "import-actions");
+  const cancel = el("button", "pill-btn", "Cancel");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => {
+    box.hidden = true;
+    exportStatus("");
+  });
+  const go = el("button", "pill-btn primary", programs.length === 1 ? "Import" : "Import " + programs.length);
+  go.type = "button";
+  go.addEventListener("click", () => {
+    let added = 0;
+    let replaced = 0;
+    for (const p of programs) {
+      const i = progData.programs.findIndex((q) => q.id === p.id);
+      if (i >= 0) {
+        progData.programs[i] = p;
+        replaced++;
+      } else {
+        progData.programs.push(p);
+        added++;
+      }
+    }
+    progData.activeId = programs[0].id;
+    saveSets();
+    renderSets();
+    box.hidden = true;
+    exportEls.sub.textContent = activeProgram().name || "Untitled program";
+    exportStatus("Imported: " + [added && added + " new", replaced && replaced + " replaced"].filter(Boolean).join(", ") + ".");
+  });
+  actions.append(cancel, go);
+  box.append(from, list, actions);
+  box.hidden = false;
+}
+
+document.getElementById("export-import").addEventListener("click", () => {
+  exportEls.input.value = "";
+  exportEls.input.click();
+});
+exportEls.input.addEventListener("change", async () => {
+  const file = exportEls.input.files && exportEls.input.files[0];
+  if (!file) return;
+  let programs = null;
+  try {
+    programs = cleanImported(JSON.parse(await file.text()));
+  } catch (e) {
+    programs = null;
+  }
+  if (!programs) {
+    exportEls.preview.hidden = true;
+    exportStatus("“" + file.name + "” isn’t a Tonic backup file.", true);
+    return;
+  }
+  exportStatus("");
+  showImportPreview(programs, file.name);
+});
+
+// --- Set list / songbook, printed to PDF ---
+
+/** The chords to list for a song: its planned chords, or else the chords its sheet uses. */
+function songChordList(song) {
+  const plan = songPlan(song);
+  if (plan.length) {
+    const chords = keyChords(song.key);
+    return plan.map((d) => chords[d - 1].label);
+  }
+  if (!hasSheet(song)) return [];
+  const shift = mod12(song.key.pc - song.sheet.key.pc);
+  const seen = [];
+  for (const c of sheetChords(song.sheet.text)) {
+    const name = chordText(transposeChord(c, shift), song.key);
+    if (!seen.includes(name)) seen.push(name);
+  }
+  return seen.slice(0, 10);
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function buildSetList(prog, into) {
+  const head = el("header", "pd-head");
+  head.append(
+    el("h1", "", prog.name || "Untitled program"),
+    el("p", "", plural(prog.sets.length, "set") + " · " + plural(songCount(prog), "song") + " · " + formatDate(Date.now())),
+  );
+  into.appendChild(head);
+  for (const set of prog.sets) {
+    if (!set.songs.length) continue;
+    const sec = el("section", "pd-set");
+    const h = el("h2", "", set.name);
+    h.appendChild(el("span", "", plural(set.songs.length, "song")));
+    const ol = el("ol", "pd-songs");
+    set.songs.forEach((song, i) => {
+      const li = el("li");
+      li.append(el("span", "pd-n", String(i + 1)), el("span", "pd-title", song.title), el("span", "pd-key", keyName(song.key)));
+      const chords = songChordList(song);
+      if (chords.length) li.appendChild(el("span", "pd-chords", chords.join("  ·  ")));
+      ol.appendChild(li);
+    });
+    sec.append(h, ol);
+    into.appendChild(sec);
+  }
+}
+
+function buildSongbook(prog, into) {
+  buildSetList(prog, into);
+  for (const set of prog.sets) {
+    set.songs.forEach((song, i) => {
+      if (!hasSheet(song)) return;
+      const art = el("article", "pd-song");
+      const head = el("header", "pd-song-head");
+      const meta = el("div", "pd-song-meta");
+      meta.append(el("b", "", keyName(song.key)), document.createTextNode(" · " + set.name + " · #" + (i + 1)));
+      head.append(el("h2", "", song.title), meta);
+      const body = el("div", "pd-sheet");
+      buildSheet(body, song, false);
+      art.append(head, body);
+      into.appendChild(art);
+    });
+  }
+}
+
+/** Prints #print-doc: Android's print dialog (Save as PDF), or the browser's. */
+function printDocument(title) {
+  if (window.AndroidAudio && typeof window.AndroidAudio.printPage === "function") {
+    window.AndroidAudio.printPage(title);
+    return;
+  }
+  const old = document.title;
+  document.title = title; // the PDF's suggested file name
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    document.title = old;
+  };
+  window.addEventListener("afterprint", restore, { once: true });
+  window.print();
+  setTimeout(restore, 1500);
+}
+
+const SAVE_AS_PDF_HINT = "Pick “Save as PDF” as the printer to get a file.";
+
+document.getElementById("export-setlist").addEventListener("click", () => {
+  const prog = activeProgram();
+  if (!songCount(prog)) return exportStatus("This program has no songs yet.", true);
+  printDoc.innerHTML = "";
+  buildSetList(prog, printDoc);
+  printDocument(fileSafe(prog.name) + " - set list");
+  exportStatus(SAVE_AS_PDF_HINT);
+});
+document.getElementById("export-songbook").addEventListener("click", () => {
+  const prog = activeProgram();
+  if (!songCount(prog)) return exportStatus("This program has no songs yet.", true);
+  printDoc.innerHTML = "";
+  buildSongbook(prog, printDoc);
+  printDocument(fileSafe(prog.name) + " - songbook");
+  const missing = prog.sets.reduce((n, s) => n + s.songs.filter((x) => !hasSheet(x)).length, 0);
+  exportStatus(SAVE_AS_PDF_HINT + (missing ? " " + plural(missing, "song") + " without a chord sheet " + (missing === 1 ? "is" : "are") + " in the set list only." : ""));
+});
+
+// ---------- Sync between devices (Firebase Realtime Database) ----------
+//
+// Every device keeps its own full copy in localStorage (so Tonic works
+// offline); the cloud copy just keeps devices in step. The cloud holds one
+// record per song and one per program (its name + sets + song order), each
+// with the time it was last changed: the newer one wins, so edits to
+// different songs never overwrite each other. Deletions leave a small
+// "deleted" marker so they don't come back from another device.
+//
+//   /sync/<code>/songs/<songId> = { t, d: song, p: programId, s: setId } | { t, del: true }
+//   /sync/<code>/progs/<progId> = { t, d: { name, createdAt, sets: [{ id, name, songs: [songId] }] } } | { t, del: true }
+//
+// Talks to Firebase over plain REST + a live EventSource stream (no SDK).
+// The project's API key / database URL come from sync-config.json, which is
+// kept out of git. Debug builds and the desktop version only, for now.
+
+var SYNC = null; // set once sync-config.json has loaded (saveSets() may run before that)
+
+const SYNC_STORAGE = "tonic.sync"; // { code, refreshToken }
+const SYNC_META_STORAGE = "tonic.syncMeta"; // what this device last saved: { songs: { id: { h, t, p, s } | { t, del } }, progs: ... }
+const SYNC_CODE_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"; // no 0/o, 1/l/i
+
+const syncEls = {
+  box: document.getElementById("sync-box"),
+  head: document.getElementById("sync-h"),
+  ind: document.getElementById("sync-ind"),
+};
+
+function syncAllowed() {
+  const a = window.AndroidAudio;
+  return !(a && typeof a.isDebugBuild === "function" && !a.isDebugBuild());
+}
+
+function syncRead(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) || fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function syncWrite(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function newSyncCode() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  const chars = [...bytes].map((b) => SYNC_CODE_CHARS[b % SYNC_CODE_CHARS.length]).join("");
+  return chars.match(/.{4}/g).join("-");
+}
+
+/** Accepts a code typed with or without dashes/spaces, any case. */
+function normalizeSyncCode(raw) {
+  const chars = String(raw || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (chars.length !== 24) return null;
+  return chars.match(/.{4}/g).join("-");
+}
+
+// --- What counts as a change ---
+
+function songHash(song) {
+  // songPlan() adds an empty plan while rendering; that isn't an edit.
+  const copy = { ...song };
+  if (Array.isArray(copy.plan) && !copy.plan.length) delete copy.plan;
+  return JSON.stringify(copy);
+}
+
+function progStruct(prog) {
+  return { name: prog.name, createdAt: prog.createdAt, sets: prog.sets.map((s) => ({ id: s.id, name: s.name, songs: s.songs.map((x) => x.id) })) };
+}
+
+/** Called from saveSets(): stamps whatever changed since the last save, then pushes it. */
+function syncAfterSave() {
+  if (!SYNC || !SYNC.code) return;
+  if (syncStamp()) syncSchedulePush();
+}
+
+function syncStamp() {
+  const meta = SYNC.meta;
+  const now = Date.now();
+  const seenSongs = new Set();
+  const seenProgs = new Set();
+  let changed = false;
+  for (const prog of progData.programs) {
+    seenProgs.add(prog.id);
+    const h = JSON.stringify(progStruct(prog));
+    const m = meta.progs[prog.id];
+    if (!m || m.del || m.h !== h) {
+      meta.progs[prog.id] = { h, t: now };
+      changed = true;
+    }
+    for (const set of prog.sets) {
+      for (const song of set.songs) {
+        seenSongs.add(song.id);
+        const hs = songHash(song);
+        const ms = meta.songs[song.id];
+        if (!ms || ms.del || ms.h !== hs) {
+          meta.songs[song.id] = { h: hs, t: now, p: prog.id, s: set.id };
+          changed = true;
+        } else {
+          ms.p = prog.id; // where it lives now (only used to rescue it after a conflict)
+          ms.s = set.id;
+        }
+      }
+    }
+  }
+  for (const [id, m] of Object.entries(meta.progs)) {
+    if (!seenProgs.has(id) && !m.del) {
+      meta.progs[id] = { t: now, del: true };
+      changed = true;
+    }
+  }
+  for (const [id, m] of Object.entries(meta.songs)) {
+    if (!seenSongs.has(id) && !m.del) {
+      meta.songs[id] = { t: now, del: true };
+      changed = true;
+    }
+  }
+  if (changed) syncWrite(SYNC_META_STORAGE, meta);
+  return changed;
+}
+
+// --- Firebase auth (anonymous) ---
+
+async function syncToken(force) {
+  const S = SYNC;
+  if (!force && S.idToken && Date.now() < S.idTokenExp - 60000) return S.idToken;
+  const key = encodeURIComponent(S.cfg.apiKey);
+  let res = null;
+  if (S.refreshToken) {
+    const r = await fetch("https://securetoken.googleapis.com/v1/token?key=" + key, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(S.refreshToken),
+    });
+    if (r.ok) {
+      const j = await r.json();
+      res = { idToken: j.id_token, refreshToken: j.refresh_token, expiresIn: j.expires_in };
+    }
+  }
+  if (!res) {
+    const r = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + key, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ returnSecureToken: true }),
+    });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      const msg = (j.error && j.error.message) || "HTTP " + r.status;
+      throw new Error(/ADMIN_ONLY_OPERATION|OPERATION_NOT_ALLOWED/.test(msg) ? "Anonymous sign-in is off in Firebase (Authentication → Sign-in method)." : "Sign-in failed: " + msg);
+    }
+    res = await r.json();
+  }
+  S.idToken = res.idToken;
+  S.idTokenExp = Date.now() + Number(res.expiresIn || 3600) * 1000;
+  S.refreshToken = res.refreshToken;
+  syncWrite(SYNC_STORAGE, { code: S.code, refreshToken: S.refreshToken });
+  return S.idToken;
+}
+
+function syncUrl(token) {
+  return SYNC.cfg.databaseURL.replace(/\/+$/, "") + "/sync/" + SYNC.code + ".json?auth=" + encodeURIComponent(token);
+}
+
+// --- Status ---
+
+function syncSetStatus(status, text) {
+  SYNC.status = status;
+  SYNC.statusText = text || "";
+  if (status === "synced") SYNC.syncedAt = Date.now();
+  renderSyncIndicator();
+  if (!exportEls.root.hidden) renderSyncBox();
+}
+
+function syncStatusLine() {
+  const S = SYNC;
+  if (S.status === "synced") return "Synced";
+  if (S.status === "connecting") return "Connecting…";
+  if (S.status === "saving") return "Saving…";
+  if (S.status === "offline") return "Offline: changes are kept on this device and sync when it's back online";
+  if (S.status === "error") return S.statusText || "Can't reach the sync service";
+  return "";
+}
+
+/** The cloud next to the song count: always there when sync is available, so it's easy to find. */
+function renderSyncIndicator() {
+  syncEls.ind.hidden = !SYNC;
+  if (!SYNC) return;
+  const on = !!SYNC.code;
+  syncEls.ind.className = "sync-ind " + (on ? SYNC.status : "off");
+  syncEls.ind.title = on ? "Sync: " + syncStatusLine() : "Sync is off - tap to set it up";
+  syncEls.ind.setAttribute("aria-label", syncEls.ind.title);
+}
+
+// --- Live connection ---
+
+function syncDisconnect() {
+  const S = SYNC;
+  clearTimeout(S.retryTimer);
+  clearTimeout(S.pushTimer);
+  clearTimeout(S.mergeTimer);
+  if (S.source) S.source.close();
+  S.source = null;
+  S.loaded = false;
+}
+
+function syncRetry() {
+  const S = SYNC;
+  if (S.source) S.source.close();
+  S.source = null;
+  S.loaded = false;
+  clearTimeout(S.retryTimer);
+  S.retryDelay = Math.min((S.retryDelay || 2500) * 2, 60000);
+  S.retryTimer = setTimeout(syncConnect, S.retryDelay);
+}
+
+async function syncConnect() {
+  const S = SYNC;
+  if (!S || !S.code) return;
+  syncDisconnect();
+  syncSetStatus(navigator.onLine === false ? "offline" : "connecting");
+  let token;
+  try {
+    token = await syncToken();
+  } catch (e) {
+    if (/Anonymous sign-in/.test(e.message)) syncSetStatus("error", e.message);
+    else syncSetStatus(navigator.onLine === false ? "offline" : "error", e.message);
+    syncRetry();
+    return;
+  }
+  if (!SYNC.code) return; // turned off meanwhile
+  S.cloud = { songs: {}, progs: {} };
+  const es = new EventSource(syncUrl(token));
+  S.source = es;
+  const onData = (e, patch) => {
+    let msg;
+    try {
+      msg = JSON.parse(e.data);
+    } catch (err) {
+      return;
+    }
+    syncApplyEvent(msg.path, msg.data, patch);
+    if (!S.loaded) {
+      S.loaded = true;
+      S.retryDelay = 0;
+    }
+    syncScheduleMerge();
+  };
+  es.addEventListener("put", (e) => onData(e, false));
+  es.addEventListener("patch", (e) => onData(e, true));
+  es.addEventListener("auth_revoked", () => {
+    S.idToken = null; // expired after an hour: reconnect with a fresh one
+    syncConnect();
+  });
+  es.addEventListener("cancel", () => {
+    syncSetStatus("error", "The database refused access - check its Rules (step 4).");
+    syncRetry();
+  });
+  es.onerror = () => {
+    if (es !== S.source) return;
+    syncSetStatus(navigator.onLine === false ? "offline" : "connecting");
+    S.idToken = null;
+    syncRetry();
+  };
+}
+
+/** Mirrors one stream event into SYNC.cloud. */
+function syncApplyEvent(path, data, patch) {
+  const S = SYNC;
+  const parts = String(path || "/").split("/").filter(Boolean);
+  const setAt = (segs, value) => {
+    if (!segs.length) {
+      S.cloud = { songs: (value && value.songs) || {}, progs: (value && value.progs) || {} };
+      return;
+    }
+    let node = S.cloud;
+    for (let i = 0; i < segs.length - 1; i++) {
+      if (!node[segs[i]] || typeof node[segs[i]] !== "object") node[segs[i]] = {};
+      node = node[segs[i]];
+    }
+    const last = segs[segs.length - 1];
+    if (value === null) delete node[last];
+    else node[last] = value;
+  };
+  if (patch && data && typeof data === "object") {
+    for (const [k, v] of Object.entries(data)) setAt(parts.concat(k.split("/").filter(Boolean)), v);
+  } else {
+    setAt(parts, data);
+  }
+}
+
+// --- Merge (cloud -> this device) ---
+
+function syncScheduleMerge() {
+  clearTimeout(SYNC.mergeTimer);
+  SYNC.mergeTimer = setTimeout(syncMerge, 250);
+}
+
+/** Don't swap the data out from under someone typing; try again shortly. */
+function syncBusy() {
+  const a = document.activeElement;
+  return !!(a && a.matches && a.matches("input[type=text], input:not([type]), textarea") && a.closest(".sets, #sheet, #share-pick"));
+}
+
+function syncArr(v) {
+  if (Array.isArray(v)) return v.filter((x) => x !== null && x !== undefined);
+  if (v && typeof v === "object") return Object.keys(v).sort((a, b) => a - b).map((k) => v[k]);
+  return [];
+}
+
+function syncMerge() {
+  const S = SYNC;
+  if (!S || !S.code || !S.loaded) return;
+  if (syncBusy()) {
+    S.mergeTimer = setTimeout(syncMerge, 1500);
+    return;
+  }
+  syncStamp(); // anything changed here but not yet stamped
+  const meta = S.meta;
+  const cloud = S.cloud;
+  let adopted = false;
+
+  // Where each song lives now (this device).
+  const local = {};
+  for (const prog of progData.programs) for (const set of prog.sets) for (const song of set.songs) local[song.id] = { song, p: prog.id, s: set.id };
+
+  // Winning songs: the newer of this device's and the cloud's.
+  const songs = {}; // id -> { song, p, s }
+  for (const id of new Set([...Object.keys(meta.songs), ...Object.keys(cloud.songs)])) {
+    const m = meta.songs[id];
+    const c = cloud.songs[id];
+    if (c && (!m || (c.t || 0) > (m.t || 0))) {
+      adopted = true;
+      if (c.del || !c.d || !c.d.key) {
+        meta.songs[id] = { t: c.t, del: true };
+        continue;
+      }
+      const song = { ...c.d, id };
+      if (song.plan !== undefined) song.plan = syncArr(song.plan);
+      songs[id] = { song, p: c.p, s: c.s };
+      meta.songs[id] = { h: songHash(song), t: c.t, p: c.p, s: c.s };
+    } else if (local[id]) {
+      songs[id] = local[id];
+    }
+  }
+
+  // Winning program structures.
+  const structs = {}; // id -> struct
+  for (const id of new Set([...Object.keys(meta.progs), ...Object.keys(cloud.progs)])) {
+    const m = meta.progs[id];
+    const c = cloud.progs[id];
+    if (c && (!m || (c.t || 0) > (m.t || 0))) {
+      adopted = true;
+      if (c.del || !c.d) {
+        meta.progs[id] = { t: c.t, del: true };
+        continue;
+      }
+      structs[id] = { name: c.d.name, createdAt: c.d.createdAt, sets: syncArr(c.d.sets).map((s) => ({ id: s.id, name: s.name, songs: syncArr(s.songs) })), cloudT: c.t };
+    } else {
+      const prog = progData.programs.find((p) => p.id === id);
+      if (prog) structs[id] = progStruct(prog);
+    }
+  }
+  if (!adopted) {
+    syncPush();
+    return;
+  }
+
+  // Rebuild: programs in this device's order, new ones after (oldest first).
+  const order = progData.programs.map((p) => p.id).filter((id) => structs[id]);
+  const extra = Object.keys(structs).filter((id) => !order.includes(id)).sort((a, b) => (structs[a].createdAt || 0) - (structs[b].createdAt || 0));
+  const used = new Set();
+  const programs = [...order, ...extra].map((id) => {
+    const st = structs[id];
+    const prog = {
+      id,
+      name: st.name || "Untitled program",
+      createdAt: st.createdAt || Date.now(),
+      sets: st.sets.map((s) => ({
+        id: s.id,
+        name: s.name || "Set",
+        songs: s.songs.filter((sid) => songs[sid] && !used.has(sid) && used.add(sid)).map((sid) => songs[sid].song),
+      })),
+    };
+    if (!prog.sets.length) prog.sets.push(newSet(1));
+    if (st.cloudT) meta.progs[id] = { h: JSON.stringify(progStruct(prog)), t: st.cloudT };
+    return prog;
+  });
+  // A song whose program lost a conflict (e.g. added here while the other
+  // device renamed the program) would vanish - put it back where it was.
+  for (const [sid, w] of Object.entries(songs)) {
+    if (used.has(sid)) continue;
+    const prog = programs.find((p) => p.id === w.p);
+    if (!prog) continue; // its program was deleted
+    const set = prog.sets.find((s) => s.id === w.s) || prog.sets[prog.sets.length - 1];
+    set.songs.push(w.song);
+    used.add(sid);
+  }
+  if (!programs.length) programs.push(newProgram("My program"));
+  progData.programs = programs;
+  if (!programs.some((p) => p.id === progData.activeId)) progData.activeId = programs[0].id;
+  try {
+    localStorage.setItem(PROGRAMS_STORAGE, JSON.stringify(progData));
+  } catch (e) {
+    /* ignore */
+  }
+  syncWrite(SYNC_META_STORAGE, meta);
+  syncStamp(); // e.g. a rescued song changed a program: that's ours to push
+  syncRefreshUI();
+  syncPush();
+}
+
+/** Points open screens at the freshly merged data. */
+function syncRefreshUI() {
+  if (!sheetEls.root.hidden && sheetUI.song) {
+    let found = null;
+    for (const prog of progData.programs) {
+      for (const set of prog.sets) {
+        const i = set.songs.findIndex((x) => x.id === sheetUI.song.id);
+        if (i >= 0) found = { song: set.songs[i], set, index: i };
+      }
+    }
+    if (!found) {
+      closeSheet(false); // deleted on the other device
+    } else {
+      sheetUI.song = found.song;
+      sheetUI.set = found.set;
+      sheetUI.index = found.index;
+      sheetEls.title.textContent = found.song.title;
+      if (!sheetUI.editing && found.song.sheet) {
+        renderSheetKey();
+        renderSheetBody();
+      }
+    }
+  }
+  renderSets();
+}
+
+// --- Push (this device -> cloud) ---
+
+function syncSchedulePush() {
+  clearTimeout(SYNC.pushTimer);
+  SYNC.pushTimer = setTimeout(syncPush, 600);
+}
+
+async function syncPush() {
+  const S = SYNC;
+  if (!S || !S.code || !S.loaded || S.pushing) return;
+  const local = {};
+  for (const prog of progData.programs) for (const set of prog.sets) for (const song of set.songs) local[song.id] = { song, p: prog.id, s: set.id };
+  const updates = {};
+  for (const [id, m] of Object.entries(S.meta.songs)) {
+    const c = S.cloud.songs[id];
+    if (c && (c.t || 0) >= m.t) continue;
+    if (m.del) updates["songs/" + id] = { t: m.t, del: true };
+    else if (local[id]) updates["songs/" + id] = { t: m.t, d: local[id].song, p: local[id].p, s: local[id].s };
+  }
+  for (const [id, m] of Object.entries(S.meta.progs)) {
+    const c = S.cloud.progs[id];
+    if (c && (c.t || 0) >= m.t) continue;
+    const prog = progData.programs.find((p) => p.id === id);
+    if (m.del) updates["progs/" + id] = { t: m.t, del: true };
+    else if (prog) updates["progs/" + id] = { t: m.t, d: progStruct(prog) };
+  }
+  if (!Object.keys(updates).length) {
+    if (S.status !== "synced") syncSetStatus("synced");
+    return;
+  }
+  S.pushing = true;
+  syncSetStatus("saving");
+  try {
+    let r = await fetch(syncUrl(await syncToken()), { method: "PATCH", body: JSON.stringify(updates) });
+    if (r.status === 401) r = await fetch(syncUrl(await syncToken(true)), { method: "PATCH", body: JSON.stringify(updates) });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "The database refused access - check its Rules (step 4)." : "Saving failed (HTTP " + r.status + ")");
+    syncApplyEvent("/", updates, true); // the stream will echo these too
+    S.pushing = false;
+    syncSetStatus("synced");
+  } catch (e) {
+    S.pushing = false;
+    syncSetStatus(navigator.onLine === false ? "offline" : "error", e.message);
+    // The next (re)connection merges and pushes whatever is still newer here.
+    syncRetry();
+  }
+}
+
+// --- Turning it on / off (Export & backup screen) ---
+
+function syncStart(code, joining) {
+  const S = SYNC;
+  S.code = code;
+  S.meta = { songs: {}, progs: {} };
+  S.idToken = null;
+  S.retryDelay = 0;
+  // Joining from a device with nothing on it yet: don't send its empty
+  // "My program" over to the other device.
+  const untouched = progData.programs.length === 1 && !songCount(progData.programs[0]) && progData.programs[0].name === "My program";
+  if (joining && untouched) {
+    progData.programs = [];
+    syncWrite(SYNC_META_STORAGE, S.meta);
+  } else {
+    syncStamp();
+  }
+  syncWrite(SYNC_STORAGE, { code, refreshToken: S.refreshToken || null });
+  renderSyncBox();
+  syncConnect();
+}
+
+function syncStop() {
+  syncDisconnect();
+  SYNC.code = null;
+  SYNC.meta = { songs: {}, progs: {} };
+  SYNC.status = "off";
+  syncWrite(SYNC_STORAGE, null);
+  syncWrite(SYNC_META_STORAGE, null);
+  renderSyncIndicator();
+  renderSyncBox();
+}
+
+function renderSyncBox() {
+  const box = syncEls.box;
+  const available = !!SYNC;
+  syncEls.head.hidden = !available;
+  box.hidden = !available;
+  if (!available) return;
+  box.innerHTML = "";
+  const S = SYNC;
+  if (!S.code) {
+    box.append(
+      el("p", "export-opt-desc", "Keep your programs the same on all your devices (phone, PC). Each device keeps its own copy, so Tonic still works offline."),
+    );
+    const on = el("button", "pill-btn primary", "Turn on sync");
+    on.type = "button";
+    on.addEventListener("click", () => syncStart(newSyncCode(), false));
+    const form = el("form", "sync-join");
+    const input = el("input", "song-add-title");
+    input.type = "text";
+    input.placeholder = "Or enter a code from another device";
+    input.setAttribute("aria-label", "Sync code from another device");
+    input.autocomplete = "off";
+    input.autocapitalize = "off";
+    input.spellcheck = false;
+    const join = el("button", "pill-btn", "Join");
+    join.type = "submit";
+    form.append(input, join);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const code = normalizeSyncCode(input.value);
+      if (!code) {
+        input.classList.add("invalid");
+        exportStatus("A sync code is 24 letters and numbers - copy it from the other device's Export & backup screen.", true);
+        return;
+      }
+      exportStatus("");
+      syncStart(code, true);
+    });
+    input.addEventListener("input", () => input.classList.remove("invalid"));
+    const row = el("div", "sync-actions");
+    row.append(on);
+    box.append(row, form);
+    return;
+  }
+  const status = el("p", "sync-status " + S.status);
+  status.append(el("span", "sync-dot"), document.createTextNode(syncStatusLine()));
+  const codeRow = el("div", "sync-code-row");
+  const code = el("code", "sync-code", S.code);
+  const copy = el("button", "pill-btn small", "Copy");
+  copy.type = "button";
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(S.code);
+      copy.textContent = "Copied";
+    } catch (e) {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      copy.textContent = "Selected";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1500);
+  });
+  codeRow.append(code, copy);
+  const hint = el("p", "export-opt-desc", "Your sync code. Enter it on your other device (tap the cloud next to the song count) to sync it. Keep it private: anyone with it can see and change your programs.");
+  const off = el("button", "pill-btn danger" + (S.armOff ? " armed" : ""), S.armOff ? "Tap again to turn off" : "Turn off sync on this device");
+  off.type = "button";
+  off.addEventListener("click", () => {
+    if (!S.armOff) {
+      S.armOff = true;
+      renderSyncBox();
+      setTimeout(() => {
+        S.armOff = false;
+        if (!exportEls.root.hidden) renderSyncBox();
+      }, 4000);
+      return;
+    }
+    S.armOff = false;
+    syncStop();
+    exportStatus("Sync is off on this device. Your programs are still here.");
+  });
+  const row = el("div", "sync-actions");
+  row.append(off);
+  box.append(status, codeRow, hint, row);
+}
+
+syncEls.ind.addEventListener("click", openExport);
+document.getElementById("program-export").addEventListener("click", renderSyncBox);
+window.addEventListener("online", () => {
+  if (SYNC && SYNC.code && !SYNC.loaded) syncConnect();
+});
+
+(async () => {
+  renderSyncBox();
+  if (!syncAllowed()) return;
+  let cfg = null;
+  try {
+    const r = await fetch("/sync-config.json", { cache: "no-store" });
+    if (r.ok) cfg = await r.json();
+  } catch (e) {
+    /* not configured */
+  }
+  if (!cfg || !cfg.apiKey || !/^https:\/\//.test(cfg.databaseURL || "")) return;
+  const saved = syncRead(SYNC_STORAGE, {});
+  SYNC = {
+    cfg,
+    code: saved.code || null,
+    refreshToken: saved.refreshToken || null,
+    idToken: null,
+    idTokenExp: 0,
+    meta: syncRead(SYNC_META_STORAGE, { songs: {}, progs: {} }),
+    cloud: { songs: {}, progs: {} },
+    status: "off",
+    statusText: "",
+    loaded: false,
+  };
+  if (!SYNC.meta.songs) SYNC.meta = { songs: {}, progs: {} };
+  renderSyncBox();
+  renderSyncIndicator();
+  if (SYNC.code) {
+    syncStamp();
+    syncConnect();
+  }
+})();

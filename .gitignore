@@ -36,3 +36,6 @@ Thumbs.db
 
 # Logs / scratch
 *.log
+
+# Firebase project settings for sync (kept out of git; see assets/web/app.js "Sync")
+assets/web/sync-config.json

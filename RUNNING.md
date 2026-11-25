@@ -48,10 +48,28 @@ Install on a phone connected via USB with USB debugging enabled:
 ```
 adb install -r dist\musichelper-debug.apk
 ```
+(With an emulator registered as well, target the phone explicitly:
+`adb -s <serial> install -r dist\musichelper-debug.apk`.)
 
 Then open **MusicHelper** from the phone's app drawer like any other app.
 This is the only version that works fully offline with no PC involved at
 all — the server runs embedded inside the app's own process.
+
+## Using the PC version for chord sheets
+
+On a screen at least 900px wide, the Sets tab's chord sheet switches to a
+columns layout with bigger text. Click the right or left half (or use the
+mouse wheel, arrow keys or a page-turner pedal) to turn pages. To get your
+phone's set lists onto the PC, use cloud sync (**`SYNC.md`**) or
+**Program menu → Sync, export & backup… → Backup file**, then **Import** on
+the other device.
+
+## Cloud sync config
+
+Sync only appears when `assets/web/sync-config.json` exists. It holds the
+Firebase `apiKey` and `databaseURL`, is gitignored, and is embedded at
+build time, so rebuild both targets after adding or changing it. Release
+APKs never show sync. See **`SYNC.md`** for setup.
 
 ## Rebuilding after code changes
 

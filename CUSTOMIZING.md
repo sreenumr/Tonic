@@ -13,7 +13,8 @@ assets/web/index.html      Page structure/markup
 assets/web/style.css       ALL visual styling: colors, fonts, spacing, motion
 assets/web/app.js          Frontend behavior: rendering results, mic/file panels
 assets/web/manifest.json   PWA name/icons/theme color
-assets/web/sw.js           Offline caching (service worker)
+assets/web/sw.js           Offline caching (service worker); bump its cache name on UI changes
+assets/web/sync-config.json  Firebase keys for cloud sync (gitignored; see SYNC.md)
 
 internal/theory/theory.go    Music theory: key profiles, diatonic chords, tiers
 internal/dsp/chroma.go       FFT -> 12-bin chroma vector extraction
@@ -24,7 +25,8 @@ internal/api/*.go            HTTP + WebSocket endpoints
 cmd/server/main.go   Desktop/web entry point (HTTP :8080 + HTTPS :8443)
 mobile/mobile.go     Android-embedded entry point (127.0.0.1 only)
 android/             Kotlin WebView shell - the only genuinely platform-
-                     specific code (mic capture, permissions, app label/theme)
+                     specific code (mic capture, permissions, app label/theme,
+                     file share/print bridge for backups and PDFs)
 ```
 
 **Important:** `assets/web/` is the *same* frontend for the web app, the

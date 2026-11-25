@@ -330,3 +330,25 @@ track, reusing all the same theory/dsp code as the live path.
     next thing to chase.
   - Device used for all testing: Samsung SM-A156B, adb serial `RZCX30Y1F1J`.
 
+
+- 2026-11-25 (desktop, export, sync; branch `feature/desktop`):
+  - **Wide-screen chord sheets**: above 900px width, the sheet uses CSS
+    columns (`columns: 20em 3`) with a stanza never split across columns.
+    Pages turn by whole columns, Fit to screen can grow text up to 1.5x,
+    and the mouse wheel turns pages. This is the same code for every
+    platform (responsive CSS), not a separate desktop branch.
+  - **Export**: set list and songbook PDFs, built in `#print-doc` and
+    printed with `@media print` (desktop `window.print()`, Android
+    `PrintManager`). JSON backup/import (`kind: "tonic-backup"`) uses a
+    Blob download on desktop and a FileProvider share sheet on Android.
+  - **Pinch-zoom disabled** (viewport meta, `touch-action`, WebView zoom
+    off), so the app behaves like a native one.
+  - **Cloud sync** via a Firebase Realtime Database over REST, with no SDK.
+    Available on desktop and Android debug builds only; release builds stay
+    local-only. Keys live in the gitignored `assets/web/sync-config.json`.
+    Design and setup are in `SYNC.md`. Verified with two headless-Chrome
+    "devices" against the real project: join, live updates (~1.3s),
+    concurrent edits, offline catch-up, delete propagation, and automatic
+    reconnect after restart.
+  - Not yet verified on the phone itself: the Android backup share sheet,
+    print to PDF, picking an import file, and real phone<->PC sync.

@@ -9,6 +9,8 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -20,6 +22,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import mobile.Mobile
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,6 +31,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONObject
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -146,6 +150,10 @@ class MainActivity : ComponentActivity() {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
+        // Behave like an app, not a web page: no pinch-zoom.
+        webView.settings.setSupportZoom(false)
+        webView.settings.builtInZoomControls = false
+        webView.settings.displayZoomControls = false
         webView.addJavascriptInterface(JsBridge(), "AndroidAudio")
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -165,8 +173,12 @@ class MainActivity : ComponentActivity() {
             ): Boolean {
                 fileChooserCallback?.onReceiveValue(null)
                 fileChooserCallback = callback
+                // The File tab asks for audio; importing a backup asks for
+                // .json, which most pickers don't tag reliably - allow any file.
+                val types = params?.acceptTypes?.filter { it.isNotBlank() }.orEmpty()
+                val mime = if (types.isEmpty() || types.any { it.startsWith("audio") || it.startsWith(".wav") || it.startsWith(".mp3") }) "audio/*" else "*/*"
                 return try {
-                    fileChooserLauncher.launch("audio/*")
+                    fileChooserLauncher.launch(mime)
                     true
                 } catch (e: Exception) {
                     fileChooserCallback = null
@@ -222,6 +234,29 @@ class MainActivity : ComponentActivity() {
             return text
         }
 
+        /** Shares an exported file (backup) via the share sheet: WhatsApp, Drive, Quick Share... */
+        @JavascriptInterface
+        fun saveFile(name: String, mime: String, text: String) {
+            runOnUiThread { shareFile(name, mime, text) }
+        }
+
+        /** Prints the page (its print layout - the set list / songbook); "Save as PDF" makes a file. */
+        @JavascriptInterface
+        fun printPage(title: String) {
+            runOnUiThread {
+                try {
+                    val pm = getSystemService(PRINT_SERVICE) as PrintManager
+                    pm.print(
+                        title,
+                        webView.createPrintDocumentAdapter(title),
+                        PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "printPage failed", e)
+                }
+            }
+        }
+
         /** Opens a web page in the phone's browser (not inside the app). */
         @JavascriptInterface
         fun openUrl(url: String) {
@@ -233,6 +268,27 @@ class MainActivity : ComponentActivity() {
                     Log.e(TAG, "openUrl failed", e)
                 }
             }
+        }
+    }
+
+    /** Writes an exported file to the app's cache and opens the share sheet for it. */
+    private fun shareFile(name: String, mime: String, text: String) {
+        try {
+            val dir = File(cacheDir, "exports").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() } // only the latest export is kept
+            val safe = name.replace(Regex("[\\/:*?\"<>|]"), " ").trim().ifEmpty { "Tonic export" }
+            val file = File(dir, safe)
+            file.writeText(text)
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, safe)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, safe))
+        } catch (e: Exception) {
+            Log.e(TAG, "shareFile failed", e)
         }
     }
 

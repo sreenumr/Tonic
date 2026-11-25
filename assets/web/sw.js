@@ -2,7 +2,7 @@
 // instantly (and works offline once loaded) while leaving the analysis
 // endpoints (/api/analyze, /ws) untouched - those need a live server, and
 // a WebSocket upgrade can't be intercepted by a service worker anyway.
-const CACHE_NAME = "tonic-shell-v30";
+const CACHE_NAME = "tonic-shell-v34";
 const SHELL_FILES = [
   "/",
   "/style.css",
@@ -29,7 +29,9 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  // Only this app's own files: never other sites (e.g. the sync service's
+  // live stream, which would never finish caching).
+  if (event.request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/") || url.pathname === "/sync-config.json") {
     return;
   }
 

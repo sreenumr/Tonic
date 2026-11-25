@@ -42,6 +42,12 @@
   display: none !important;
 }
 
+html {
+  /* An app, not a page: no pinch-zoom or double-tap zoom (some phones
+     force-enable zoom and ignore the viewport tag; this still holds). */
+  touch-action: pan-x pan-y;
+}
+
 html,
 body {
   height: 100%;
@@ -1913,4 +1919,512 @@ select:focus-visible {
     grid-row: 1 / -1;
     min-height: 0;
   }
+}
+
+/* ---------- Chord sheet on wide screens (desktop, tablet landscape) ----------
+   Matches WIDE_SHEET in app.js. The sheet fills the window and flows into
+   columns left to right like a songbook; a stanza never splits across
+   columns, and pages turn sideways. */
+@media (min-width: 900px) and (min-height: 500px) {
+  #sheet {
+    max-width: none;
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+
+  #sheet .sheet-title {
+    font-size: 22px;
+  }
+
+  #sheet .sheet-sub {
+    font-size: 13.5px;
+  }
+
+  #sheet-body {
+    padding: 18px 0 8px;
+    font-size: 22px;
+    columns: 20em 3;
+    column-gap: 2.2em;
+    column-rule: 1px solid var(--line);
+    column-fill: auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  #sheet-body::-webkit-scrollbar {
+    display: none;
+  }
+
+  #sheet-body .sheet-label {
+    margin-top: 0;
+    font-size: max(0.6em, 12px);
+  }
+
+  #sheet .chord-edit-backdrop {
+    justify-content: center;
+  }
+
+  #sheet .chord-edit {
+    max-width: 560px;
+  }
+
+  .sheet.turn-next::after,
+  .sheet.turn-prev::after {
+    top: 70px;
+    bottom: 60px;
+    left: auto;
+    right: auto;
+    width: 90px;
+    height: auto;
+  }
+
+  .sheet.turn-next::after {
+    right: 0;
+    background: linear-gradient(to left, rgba(76, 141, 246, 0.28), transparent);
+  }
+
+  .sheet.turn-prev::after {
+    left: 0;
+    background: linear-gradient(to right, rgba(76, 141, 246, 0.28), transparent);
+  }
+}
+
+.sheet-block {
+  break-inside: avoid;
+}
+
+/* ---------- Export & backup ---------- */
+
+.program-menu-foot {
+  flex: none;
+  display: flex;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.program-menu-foot .pill-btn {
+  flex: 1;
+}
+
+.export-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 0 16px;
+}
+
+.export-h {
+  margin: 18px 2px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+}
+
+.export-opts {
+  display: grid;
+  gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .export-opts {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.export-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.export-opt:active {
+  background: var(--surface-3);
+}
+
+.export-opt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.export-opt-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.export-opt-desc {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-3);
+}
+
+.import-preview {
+  margin-top: 10px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.import-preview ul {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.import-item-name {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.import-item-meta {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.import-item-meta.replace {
+  color: var(--now);
+}
+
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.export-status {
+  min-height: 1.4em;
+  margin: 14px 2px 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.export-status.error {
+  color: var(--danger);
+}
+
+/* ---------- Printed documents (set list / songbook PDF) ----------
+   Built into #print-doc just before printing; the app itself is hidden. */
+#print-doc {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 14mm 16mm;
+  }
+
+  :root {
+    color-scheme: light; /* otherwise the page margins print dark */
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background: #fff !important;
+    color: #111;
+  }
+
+  .app {
+    display: none !important;
+  }
+
+  #print-doc {
+    display: block;
+    font-family: -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
+    font-size: 11pt;
+    line-height: 1.4;
+    color: #111;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+.pd-head h1 {
+  margin: 0;
+  font-size: 22pt;
+  font-weight: 800;
+}
+
+.pd-head p {
+  margin: 3pt 0 14pt;
+  font-size: 10pt;
+  color: #666;
+}
+
+.pd-set {
+  break-inside: avoid;
+  margin-bottom: 14pt;
+}
+
+.pd-set h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8pt;
+  margin: 0 0 4pt;
+  padding-bottom: 3pt;
+  font-size: 13pt;
+  font-weight: 800;
+  border-bottom: 1.5pt solid #111;
+}
+
+.pd-set h2 span {
+  font-size: 9.5pt;
+  font-weight: 600;
+  color: #666;
+}
+
+.pd-songs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pd-songs li {
+  display: grid;
+  grid-template-columns: 2.2em minmax(0, 1fr) auto;
+  column-gap: 8pt;
+  align-items: baseline;
+  padding: 5pt 0;
+  border-bottom: 0.5pt solid #ccc;
+  break-inside: avoid;
+}
+
+.pd-n {
+  font-weight: 700;
+  color: #888;
+  text-align: right;
+}
+
+.pd-title {
+  font-size: 12pt;
+  font-weight: 700;
+}
+
+.pd-key {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.pd-chords {
+  grid-column: 2 / 4;
+  font-size: 10pt;
+  font-weight: 700;
+  color: #1d4fb8;
+}
+
+.pd-song {
+  break-before: page;
+}
+
+.pd-song-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12pt;
+  margin-bottom: 8pt;
+  padding-bottom: 4pt;
+  border-bottom: 1.5pt solid #111;
+}
+
+.pd-song-head h2 {
+  margin: 0;
+  font-size: 17pt;
+  font-weight: 800;
+}
+
+.pd-song-meta {
+  font-size: 10pt;
+  color: #555;
+  text-align: right;
+}
+
+.pd-song-meta b {
+  color: #111;
+}
+
+.pd-sheet {
+  columns: 2;
+  column-gap: 22pt;
+  column-rule: 0.5pt solid #ddd;
+  font-size: 11pt;
+  line-height: 1.4;
+}
+
+.pd-sheet .sc {
+  font-size: 9.5pt;
+  color: #1d4fb8;
+}
+
+.pd-sheet .sc.quality-minor {
+  color: #0d7a5f;
+}
+
+.pd-sheet .sc.quality-diminished {
+  color: #b8283f;
+}
+
+.pd-sheet .sc.outside {
+  color: #444;
+  text-decoration-color: #d97a00;
+}
+
+.pd-sheet .sc sup {
+  color: #c06800;
+}
+
+.pd-sheet .sheet-label {
+  color: #777;
+  font-size: 8.5pt;
+}
+
+/* ---------- Sync ---------- */
+
+.sync-ind {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+}
+
+/* A small cloud; its colour is the sync state. */
+.sync-ind::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 19h10.5a4.5 4.5 0 0 0 .6-8.96A6 6 0 0 0 6.4 9.1 5 5 0 0 0 7 19Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 19h10.5a4.5 4.5 0 0 0 .6-8.96A6 6 0 0 0 6.4 9.1 5 5 0 0 0 7 19Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.sync-ind,
+.sync-status {
+  color: var(--text-3);
+}
+
+/* Off: a faint cloud with a slash. */
+.sync-ind.off {
+  opacity: 0.75;
+}
+
+.sync-ind.off::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 52%;
+  height: 2px;
+  box-shadow: 0 0 0 1.5px var(--bg);
+  background: currentColor;
+  transform: rotate(-35deg);
+}
+
+.sync-ind.synced,
+.sync-status.synced {
+  color: var(--minor);
+}
+
+.sync-ind.saving,
+.sync-ind.connecting,
+.sync-status.saving,
+.sync-status.connecting {
+  color: var(--accent-2);
+}
+
+.sync-ind.offline,
+.sync-status.offline {
+  color: var(--now);
+}
+
+.sync-ind.error,
+.sync-status.error {
+  color: var(--danger);
+}
+
+.sync-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.sync-box p {
+  margin: 0;
+}
+
+.sync-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.sync-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sync-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-code {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font-family: ui-monospace, "Roboto Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.sync-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sync-join {
+  display: flex;
+  gap: 8px;
+}
+
+.sync-join .song-add-title {
+  flex: 1;
+  min-width: 0;
 }

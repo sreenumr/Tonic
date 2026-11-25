@@ -20,8 +20,20 @@ same detection engine and frontend.
 - **Diatonic chords** for the detected key at four complexity tiers —
   Easy (I IV V) through Full (all 7 diatonic triads).
 - **Similar-scale ranking**, not just a single best guess.
-- **Fully offline** once installed (PWA or native Android app) — nothing is
-  recorded, uploaded, or sent anywhere beyond your own machine/phone.
+- **Sets**: programs of set lists, each song with its own key, planned
+  chords and a chord sheet that follows the key. Tap a chord to change it,
+  tap (or use a Bluetooth page-turner pedal) to turn pages, and use Fit to
+  screen.
+- **Wide screens** (PC, tablet): chord sheets flow into columns with bigger
+  text, so a whole song fits on one screen. The mouse wheel turns pages.
+- **Export**: a set list or a full songbook as a PDF, plus a JSON backup
+  file you can import on any device.
+- **Cloud sync** (optional; desktop and Android debug builds): keeps
+  programs the same on phone and PC through your own free Firebase
+  project. See **`SYNC.md`**.
+- **Works offline** once installed (PWA or native Android app). Audio is
+  never recorded or uploaded. Only if you turn on sync are your set lists
+  sent to your own Firebase database.
 
 ## Quick start
 
@@ -50,7 +62,8 @@ adb install -r dist\musichelper-debug.apk
 The only version that works with no PC involved at all — the server runs
 embedded inside the app's own process.
 
-See **`RUNNING.md`** for the full day-to-day run/rebuild reference, and
+See **`RUNNING.md`** for the full day-to-day run/rebuild reference,
+**`SYNC.md`** for how cloud sync works and how to set it up, and
 **`CUSTOMIZING.md`** for how to change the font, layout, or detection logic,
 and how to produce release builds (web, desktop, Android, iOS).
 
