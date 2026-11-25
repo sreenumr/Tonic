@@ -24,6 +24,11 @@ same detection engine and frontend.
   chords and a chord sheet that follows the key. Tap a chord to change it,
   tap (or use a Bluetooth page-turner pedal) to turn pages, and use Fit to
   screen.
+- **Tempo and metronome per song**: set a song's BPM (buttons, slider or
+  tap tempo) and time signature (2/4 to 12/8), then press play to hear it
+  with an accented downbeat. Only one click plays at a time, so starting
+  another song's metronome stops the last one. Mute keeps the beat on screen
+  without the sound.
 - **Wide screens** (PC, tablet): chord sheets flow into columns with bigger
   text, so a whole song fits on one screen. The mouse wheel turns pages.
 - **Export**: a set list or a full songbook as a PDF, plus a JSON backup

@@ -2428,3 +2428,341 @@ select:focus-visible {
   flex: 1;
   min-width: 0;
 }
+
+/* ---------- Tempo / metronome ---------- */
+
+.tempo-ctl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.song > .tempo-ctl {
+  margin-top: 8px;
+}
+
+.tempo-add {
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  color: var(--text-3);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.tempo-play {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.tempo-play svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tempo-ctl.playing .tempo-play {
+  color: #fff;
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.tempo-label {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 650;
+  padding: 4px 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo-label b {
+  color: var(--text-2);
+  font-weight: 800;
+}
+
+.tempo-ctl.playing .tempo-label b {
+  color: var(--accent-2);
+}
+
+.beat-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.beat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  transition: background 60ms, transform 60ms;
+}
+
+.beat-dot.accent {
+  width: 9px;
+  height: 9px;
+}
+
+.beat-dot.lit {
+  background: var(--accent-2);
+  transform: scale(1.25);
+}
+
+.beat-dot.accent.lit {
+  background: #fff;
+}
+
+.tempo-ctl:not(.playing) .beat-dots {
+  display: none;
+}
+
+.sheet-tempo:empty {
+  display: none;
+}
+
+.tempo-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.tempo-backdrop[hidden] {
+  display: none;
+}
+
+.tempo-panel {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface-2);
+  border-top: 1px solid var(--line-strong);
+  border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: 0 -12px 30px -10px rgba(0, 0, 0, 0.8);
+}
+
+.tempo-panel .chord-edit-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tempo-kicker {
+  color: var(--text-3);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-right: 4px;
+}
+
+.tempo-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+}
+
+.tempo-step {
+  width: 48px;
+  height: 48px;
+  font-size: 22px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tempo-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 96px;
+  line-height: 1;
+}
+
+.tempo-readout span {
+  font-size: 48px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo-readout small {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+}
+
+.tempo-range {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.tempo-sigs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tempo-sig {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo-dots {
+  display: flex;
+  justify-content: center;
+  min-height: 14px;
+}
+
+.tempo-dots .beat-dot {
+  width: 10px;
+  height: 10px;
+}
+
+.tempo-dots .beat-dot.accent {
+  width: 13px;
+  height: 13px;
+}
+
+.tempo-dots .beat-dots {
+  gap: 10px;
+}
+
+.tempo-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.tempo-actions .pill-btn {
+  flex: 1;
+  padding: 12px;
+  font-size: 14px;
+}
+
+.tempo-tap {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tempo-tap.tick {
+  animation: tempo-tap 160ms ease-out;
+}
+
+@keyframes tempo-tap {
+  from {
+    background: var(--accent-soft);
+    color: var(--accent-2);
+  }
+}
+
+.tempo-go.playing {
+  background: var(--danger);
+}
+
+.tempo-clear {
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.pd-tempo {
+  grid-column: 2 / 4;
+  font-size: 9.5pt;
+  font-weight: 700;
+  color: #555;
+}
+
+/* The sheet footer is tight: no dots there; the play button flashes on each beat instead. */
+.sheet-tempo .beat-dots {
+  display: none !important;
+}
+
+.tempo-ctl.playing.tick .tempo-play {
+  animation: tempo-beat 140ms ease-out;
+}
+
+@keyframes tempo-beat {
+  from {
+    background: var(--accent-2);
+    transform: scale(1.12);
+  }
+}
+
+.tempo-mute {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.tempo-mute svg {
+  width: 18px;
+  height: 18px;
+}
+
+.tempo-mute.muted,
+.tempo-mute-pill.muted {
+  color: var(--danger);
+}
+
+.tempo-actions .tempo-mute-pill {
+  flex: none;
+  width: 52px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.tempo-mute-pill svg {
+  width: 20px;
+  height: 20px;
+}
+
+.sheet-tempo .tempo-unit {
+  display: none;
+}
+
+.sheet-tempo .tempo-ctl {
+  gap: 4px;
+}
+
+.sheet-foot > .pill-btn {
+  padding-left: 10px;
+  padding-right: 10px;
+}

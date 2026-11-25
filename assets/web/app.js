@@ -1001,6 +1001,383 @@ function moveSong(prog, si, i, delta) {
   renderSets();
 }
 
+// ---------- Metronome (one per app: starting a song's click stops the last) ----------
+
+const TEMPO_MIN = 30;
+const TEMPO_MAX = 300;
+const TEMPO_SIGS = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8"];
+const DEFAULT_TEMPO = { bpm: 100, sig: "4/4" };
+const METRO_MUTE_STORAGE = "tonic.metroMute";
+
+/** A song's tempo, or null. Stored as { bpm, sig } on the song, so it syncs/exports with it. */
+function songTempo(song) {
+  const t = song && song.tempo;
+  if (!t || !Number.isFinite(t.bpm)) return null;
+  return { bpm: clampBpm(t.bpm), sig: TEMPO_SIGS.includes(t.sig) ? t.sig : "4/4" };
+}
+
+function clampBpm(n) {
+  return Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, Math.round(n)));
+}
+
+function sigBeats(sig) {
+  return Number(sig.split("/")[0]) || 4;
+}
+
+/** 0 = downbeat, 1 = group start (6/8 -> 1 and 4; 7/8 -> 2+2+3), 2 = ordinary click. */
+function beatAccent(sig, i) {
+  if (i === 0) return 0;
+  const groups = { "6/8": [3], "9/8": [3, 6], "12/8": [3, 6, 9], "7/8": [2, 4], "5/4": [3] }[sig];
+  return groups && groups.includes(i) ? 1 : 2;
+}
+
+function findSongById(id) {
+  for (const p of progData.programs) for (const s of p.sets) for (const song of s.songs) if (song.id === id) return song;
+  return null;
+}
+
+const METRO = {
+  ctx: null,
+  songId: null,
+  beat: 0, // next beat index within the bar
+  nextTime: 0, // AudioContext time of the next click
+  timer: null,
+  shown: -1, // beat currently lit
+  out: null, // master gain: 0 when muted
+  muted: (() => {
+    try {
+      return localStorage.getItem(METRO_MUTE_STORAGE) === "1";
+    } catch (e) {
+      return false;
+    }
+  })(),
+};
+
+/** Mute keeps the beat going (dots, flashing button) without the sound. Remembered on this device. */
+function metroSetMuted(muted) {
+  METRO.muted = muted;
+  try {
+    localStorage.setItem(METRO_MUTE_STORAGE, muted ? "1" : "0");
+  } catch (e) {
+    /* ignore */
+  }
+  if (METRO.out) METRO.out.gain.setValueAtTime(muted ? 0 : 1, METRO.ctx.currentTime);
+  renderTempoControls();
+}
+
+function metroPlaying(song) {
+  return !!song && METRO.songId === song.id;
+}
+
+function metroToggle(song) {
+  if (metroPlaying(song)) metroStop();
+  else metroStart(song);
+}
+
+function metroStart(song) {
+  metroStop();
+  if (!songTempo(song)) {
+    song.tempo = { ...DEFAULT_TEMPO };
+    saveSets();
+  }
+  try {
+    if (!METRO.ctx) {
+      METRO.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      METRO.out = METRO.ctx.createGain();
+      METRO.out.gain.value = METRO.muted ? 0 : 1;
+      METRO.out.connect(METRO.ctx.destination);
+    }
+    if (METRO.ctx.state === "suspended") METRO.ctx.resume();
+  } catch (e) {
+    return; // no audio output available
+  }
+  METRO.songId = song.id;
+  METRO.beat = 0;
+  METRO.nextTime = METRO.ctx.currentTime + 0.06;
+  METRO.timer = setInterval(metroSchedule, 25);
+  metroSchedule();
+  renderTempoControls();
+}
+
+function metroStop() {
+  if (!METRO.songId) return;
+  clearInterval(METRO.timer);
+  METRO.timer = null;
+  METRO.songId = null;
+  METRO.shown = -1;
+  renderTempoControls();
+}
+
+/** Look-ahead scheduler: queues clicks ~0.12s ahead so timer jitter never shows in the audio. */
+function metroSchedule() {
+  const song = findSongById(METRO.songId);
+  const t = songTempo(song);
+  if (!t) return metroStop(); // song deleted (here or on another device)
+  const ctx = METRO.ctx;
+  const beats = sigBeats(t.sig);
+  if (METRO.nextTime < ctx.currentTime - 0.2) METRO.nextTime = ctx.currentTime + 0.05; // woke from a stall
+  while (METRO.nextTime < ctx.currentTime + 0.12) {
+    const beat = METRO.beat % beats;
+    metroClick(METRO.nextTime, beatAccent(t.sig, beat));
+    const delay = Math.max(0, (METRO.nextTime - ctx.currentTime) * 1000);
+    setTimeout(() => metroShowBeat(beat), delay);
+    METRO.nextTime += 60 / t.bpm;
+    METRO.beat = beat + 1;
+  }
+}
+
+function metroClick(time, accent) {
+  const ctx = METRO.ctx;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "triangle";
+  osc.frequency.value = accent === 0 ? 1760 : accent === 1 ? 1320 : 990;
+  const peak = accent === 0 ? 0.9 : accent === 1 ? 0.6 : 0.45;
+  gain.gain.setValueAtTime(0.0001, time);
+  gain.gain.exponentialRampToValueAtTime(peak, time + 0.002);
+  gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
+  osc.connect(gain).connect(METRO.out);
+  osc.start(time);
+  osc.stop(time + 0.06);
+}
+
+function metroShowBeat(beat) {
+  if (!METRO.songId) return;
+  METRO.shown = beat;
+  for (const box of document.querySelectorAll('[data-metro-song="' + METRO.songId + '"]')) {
+    const dots = box.querySelectorAll(".beat-dot");
+    dots.forEach((d, i) => d.classList.toggle("lit", i === beat));
+    box.classList.remove("tick");
+    void box.offsetWidth; // restart the flash
+    box.classList.add("tick");
+  }
+}
+
+// Android pauses timers in the background; a stuttering click is worse than none.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) metroStop();
+});
+
+/** Beat dots for a time signature (lit one follows the click). */
+function beatDots(t, songId) {
+  const dots = document.createElement("span");
+  dots.className = "beat-dots";
+  const beats = sigBeats(t.sig);
+  for (let i = 0; i < beats; i++) {
+    const d = document.createElement("span");
+    d.className = "beat-dot" + (beatAccent(t.sig, i) < 2 ? " accent" : "") + (METRO.songId === songId && METRO.shown === i ? " lit" : "");
+    dots.appendChild(d);
+  }
+  return dots;
+}
+
+const PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5Z" fill="currentColor"/></svg>';
+const STOP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg>';
+
+/**
+ * Play/stop + "92 · 4/4" (tap to set the tempo). Used on song cards and in the
+ * chord sheet; redrawn in place by renderTempoControls().
+ */
+function tempoControl(song) {
+  const box = document.createElement("div");
+  box.className = "tempo-ctl";
+  box.dataset.tempoSong = song.id;
+  fillTempoControl(box, song);
+  return box;
+}
+
+function fillTempoControl(box, song) {
+  box.innerHTML = "";
+  const t = songTempo(song);
+  const playing = metroPlaying(song);
+  box.classList.toggle("playing", playing);
+  if (playing) box.dataset.metroSong = song.id;
+  else delete box.dataset.metroSong;
+  if (!t) {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "tempo-add";
+    add.textContent = "+ Tempo";
+    add.addEventListener("click", () => openTempo(song));
+    box.appendChild(add);
+    return;
+  }
+  const play = document.createElement("button");
+  play.type = "button";
+  play.className = "tempo-play";
+  play.setAttribute("aria-label", playing ? "Stop metronome" : "Play metronome at " + t.bpm + " BPM, " + t.sig);
+  play.innerHTML = playing ? STOP_SVG : PLAY_SVG;
+  play.addEventListener("click", () => metroToggle(song));
+  const label = document.createElement("button");
+  label.type = "button";
+  label.className = "tempo-label";
+  label.setAttribute("aria-label", "Tempo " + t.bpm + " BPM, " + t.sig + " - tap to change");
+  const bpm = document.createElement("b");
+  bpm.textContent = t.bpm;
+  const unit = document.createElement("span");
+  unit.className = "tempo-unit";
+  unit.textContent = " BPM";
+  label.append(bpm, unit, document.createTextNode(" · " + t.sig));
+  label.addEventListener("click", () => openTempo(song));
+  box.append(play, label);
+  if (playing) box.appendChild(muteButton("tempo-mute"));
+  box.appendChild(beatDots(t, song.id));
+}
+
+const SOUND_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const MUTED_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z" fill="currentColor"/><path d="m15.5 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+
+function muteButton(cls) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = cls + (METRO.muted ? " muted" : "");
+  b.setAttribute("aria-pressed", METRO.muted ? "true" : "false");
+  b.setAttribute("aria-label", METRO.muted ? "Unmute metronome" : "Mute metronome");
+  b.innerHTML = METRO.muted ? MUTED_SVG : SOUND_SVG;
+  b.addEventListener("click", () => metroSetMuted(!METRO.muted));
+  return b;
+}
+
+function renderTempoControls() {
+  for (const box of document.querySelectorAll(".tempo-ctl")) {
+    const song = findSongById(box.dataset.tempoSong);
+    if (song) fillTempoControl(box, song);
+  }
+  if (tempoUI.song) renderTempoPanel();
+}
+
+// ---------- Tempo panel (set BPM, tap tempo, time signature) ----------
+
+const tempoEls = {
+  root: document.getElementById("tempo"),
+  title: document.getElementById("tempo-title"),
+  close: document.getElementById("tempo-close"),
+  bpm: document.getElementById("tempo-bpm"),
+  down: document.getElementById("tempo-down"),
+  up: document.getElementById("tempo-up"),
+  range: document.getElementById("tempo-range"),
+  tap: document.getElementById("tempo-tap"),
+  sigs: document.getElementById("tempo-sigs"),
+  dots: document.getElementById("tempo-dots"),
+  play: document.getElementById("tempo-play"),
+  mute: document.getElementById("tempo-mute"),
+  clear: document.getElementById("tempo-clear"),
+};
+const tempoUI = { song: null, taps: [] };
+
+function openTempo(song) {
+  tempoUI.song = song;
+  tempoUI.taps = []; // nothing is saved until a value is changed or Play is pressed
+  tempoEls.title.textContent = song.title;
+  tempoEls.root.hidden = false;
+  renderTempoPanel();
+}
+
+function closeTempo() {
+  if (tempoEls.root.hidden) return;
+  tempoEls.root.hidden = true;
+  tempoUI.song = null;
+}
+
+function renderTempoPanel() {
+  const song = tempoUI.song;
+  const t = songTempo(song) || DEFAULT_TEMPO;
+  tempoEls.bpm.textContent = t.bpm;
+  tempoEls.range.value = t.bpm;
+  tempoEls.dots.innerHTML = "";
+  tempoEls.dots.dataset.tempoPanel = "1";
+  const playing = metroPlaying(song);
+  if (playing) tempoEls.dots.dataset.metroSong = song.id;
+  else delete tempoEls.dots.dataset.metroSong;
+  tempoEls.dots.appendChild(beatDots(t, song.id));
+  tempoEls.play.textContent = playing ? "Stop" : "Play";
+  tempoEls.mute.replaceWith((tempoEls.mute = muteButton("pill-btn tempo-mute-pill")));
+  tempoEls.mute.id = "tempo-mute";
+  tempoEls.play.classList.toggle("playing", playing);
+  for (const b of tempoEls.sigs.children) b.setAttribute("aria-pressed", b.dataset.sig === t.sig ? "true" : "false");
+}
+
+function setTempo(patch) {
+  const song = tempoUI.song;
+  if (!song) return;
+  const t = { ...(songTempo(song) || DEFAULT_TEMPO), ...patch };
+  t.bpm = clampBpm(t.bpm);
+  song.tempo = t;
+  saveSets();
+  renderTempoControls(); // a playing click picks the new tempo up on its next beat
+}
+
+for (const sig of TEMPO_SIGS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pill-btn tempo-sig";
+  b.dataset.sig = sig;
+  b.textContent = sig;
+  b.addEventListener("click", () => setTempo({ sig }));
+  tempoEls.sigs.appendChild(b);
+}
+
+// Hold − / + to keep changing.
+function holdRepeat(btn, step) {
+  let timer = null;
+  const stop = () => {
+    clearTimeout(timer);
+    timer = null;
+  };
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const bump = (wait) => {
+      setTempo({ bpm: (songTempo(tempoUI.song) || DEFAULT_TEMPO).bpm + step });
+      timer = setTimeout(() => bump(Math.max(40, wait * 0.8)), wait);
+    };
+    bump(400);
+  });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) btn.addEventListener(ev, stop);
+  btn.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      setTempo({ bpm: (songTempo(tempoUI.song) || DEFAULT_TEMPO).bpm + step });
+    }
+  });
+}
+holdRepeat(tempoEls.down, -1);
+holdRepeat(tempoEls.up, 1);
+
+tempoEls.range.addEventListener("input", () => setTempo({ bpm: Number(tempoEls.range.value) }));
+
+// Tap tempo: the average of the last few taps; a pause of 2s starts over.
+tempoEls.tap.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  const now = performance.now();
+  const taps = tempoUI.taps;
+  if (taps.length && now - taps[taps.length - 1] > 2000) taps.length = 0;
+  taps.push(now);
+  if (taps.length > 6) taps.shift();
+  tempoEls.tap.classList.remove("tick");
+  void tempoEls.tap.offsetWidth;
+  tempoEls.tap.classList.add("tick");
+  if (taps.length < 2) return;
+  const avg = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+  setTempo({ bpm: 60000 / avg });
+});
+
+tempoEls.play.addEventListener("click", () => metroToggle(tempoUI.song));
+tempoEls.clear.addEventListener("click", () => {
+  const song = tempoUI.song;
+  if (metroPlaying(song)) metroStop();
+  delete song.tempo;
+  saveSets();
+  closeTempo();
+  renderTempoControls();
+});
+tempoEls.close.addEventListener("click", closeTempo);
+tempoEls.root.addEventListener("click", (e) => {
+  if (e.target === tempoEls.root) closeTempo(); // tap outside the panel
+});
+window.addEventListener("popstate", closeTempo);
+
 function songRow(prog, si, song, i) {
   const set = prog.sets[si];
   const li = document.createElement("li");
@@ -1083,6 +1460,7 @@ function songRow(prog, si, song, i) {
 
   renderSongChords(chordRow, song);
   li.appendChild(chordRow);
+  li.appendChild(tempoControl(song));
   return li;
 }
 
@@ -2027,6 +2405,7 @@ function openSheet(song, set, index, opts = {}) {
   sheetEls.title.textContent = song.title;
   sheetEls.sub.textContent = set.name + " · #" + (index + 1);
   renderSheetKey();
+  document.getElementById("sheet-tempo").replaceChildren(tempoControl(song));
   sheetEls.root.hidden = false;
   sheetEls.body.scrollTop = 0;
   sheetEls.body.scrollLeft = 0;
@@ -2626,6 +3005,8 @@ function cleanImported(data) {
         const key = song && validKey(song.key);
         if (!key || typeof song.title !== "string") continue;
         const clean = { ...song, id: typeof song.id === "string" ? song.id : newId(), key };
+        delete clean.tempo;
+        if (song.tempo && Number.isFinite(song.tempo.bpm)) clean.tempo = { bpm: clampBpm(song.tempo.bpm), sig: TEMPO_SIGS.includes(song.tempo.sig) ? song.tempo.sig : "4/4" };
         if (Array.isArray(song.plan)) clean.plan = song.plan.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
         delete clean.sheet;
         if (song.sheet) {
@@ -2765,6 +3146,8 @@ function buildSetList(prog, into) {
     set.songs.forEach((song, i) => {
       const li = el("li");
       li.append(el("span", "pd-n", String(i + 1)), el("span", "pd-title", song.title), el("span", "pd-key", keyName(song.key)));
+      const tempo = songTempo(song);
+      if (tempo) li.appendChild(el("span", "pd-tempo", tempo.bpm + " BPM · " + tempo.sig));
       const chords = songChordList(song);
       if (chords.length) li.appendChild(el("span", "pd-chords", chords.join("  ·  ")));
       ol.appendChild(li);
@@ -2782,7 +3165,8 @@ function buildSongbook(prog, into) {
       const art = el("article", "pd-song");
       const head = el("header", "pd-song-head");
       const meta = el("div", "pd-song-meta");
-      meta.append(el("b", "", keyName(song.key)), document.createTextNode(" · " + set.name + " · #" + (i + 1)));
+      const tempo = songTempo(song);
+      meta.append(el("b", "", keyName(song.key)), document.createTextNode((tempo ? " · " + tempo.bpm + " BPM " + tempo.sig : "") + " · " + set.name + " · #" + (i + 1)));
       head.append(el("h2", "", song.title), meta);
       const body = el("div", "pd-sheet");
       buildSheet(body, song, false);

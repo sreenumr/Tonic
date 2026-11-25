@@ -105,6 +105,7 @@
       <div class="sheet-foot" id="sheet-foot">
         <button type="button" class="pill-btn" id="sheet-fit" aria-pressed="false">Fit to screen</button>
         <span class="sheet-page" id="sheet-page" aria-live="polite"></span>
+        <div class="sheet-tempo" id="sheet-tempo"></div>
         <button type="button" class="pill-btn" id="sheet-edit">Edit sheet</button>
       </div>
       <form class="sheet-editor" id="sheet-editor" hidden>
@@ -274,6 +275,30 @@
   </template>
 
   <!-- Filled in just before printing a set list / songbook (see style.css @media print). -->
+  <!-- Tempo for one song: BPM, tap tempo, time signature, metronome. -->
+  <div class="tempo-backdrop" id="tempo" hidden>
+    <div class="tempo-panel" role="dialog" aria-labelledby="tempo-title">
+      <div class="chord-edit-head">
+        <span class="chord-edit-title"><span class="tempo-kicker">Tempo</span> <span id="tempo-title"></span></span>
+        <button type="button" class="icon-btn" id="tempo-close" aria-label="Close">✕</button>
+      </div>
+      <div class="tempo-main">
+        <button type="button" class="icon-btn tempo-step" id="tempo-down" aria-label="Slower">−</button>
+        <div class="tempo-readout"><span id="tempo-bpm">100</span><small>BPM</small></div>
+        <button type="button" class="icon-btn tempo-step" id="tempo-up" aria-label="Faster">+</button>
+      </div>
+      <input type="range" class="tempo-range" id="tempo-range" min="30" max="300" step="1" aria-label="Tempo in BPM" />
+      <div class="tempo-sigs" id="tempo-sigs" role="group" aria-label="Time signature"></div>
+      <div class="tempo-dots" id="tempo-dots"></div>
+      <div class="tempo-actions">
+        <button type="button" class="pill-btn tempo-tap" id="tempo-tap">Tap tempo</button>
+        <button type="button" class="pill-btn tempo-mute-pill" id="tempo-mute" aria-label="Mute metronome"></button>
+        <button type="button" class="pill-btn primary tempo-go" id="tempo-play">Play</button>
+      </div>
+      <button type="button" class="tempo-clear" id="tempo-clear">Remove tempo</button>
+    </div>
+  </div>
+
   <div id="print-doc"></div>
 
   <script type="module" src="/app.js"></script>
