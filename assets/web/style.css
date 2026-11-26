@@ -3155,3 +3155,12 @@ select:focus-visible {
   place-items: center;
   padding: 0;
 }
+
+/* Live: the key has held long enough and listening stopped. */
+.key-now.found .label {
+  color: #2fbf71;
+}
+
+.key-now.found .key-value {
+  color: #2fbf71;
+}

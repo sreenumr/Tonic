@@ -247,6 +247,7 @@ function buildResultNodes(container, state) {
     currentChordValue: q("currentChordValue"),
     currentChordTones: q("currentChordTones"),
     scaleBlock: q("scaleBlock"),
+    keyLabel: q("keyLabel"),
     topScale: q("topScale"),
     confidenceFill: q("confidenceFill"),
     confidenceLabel: q("confidenceLabel"),
@@ -318,6 +319,9 @@ function renderResult(container, result, state) {
   // Hero, right: the key.
   const hasScale = !!result.topScale;
   fields.scaleBlock.classList.toggle("pending", !hasScale);
+  const found = live && hasScale && liveKeyLock.found;
+  fields.scaleBlock.classList.toggle("found", found);
+  fields.keyLabel.textContent = found ? "Key found ✓" : live && hasScale && liveSession ? "Key · confirming…" : "Key";
   if (hasScale) {
     fields.topScale.textContent = result.topScale;
     const pct = Math.max(0, Math.min(1, result.confidence)) * 100;
@@ -406,6 +410,8 @@ const livePanelState = createPanelState("live");
 const filePanelState = createPanelState("file");
 
 let liveSession = null; // browser path: { audioContext, stream, ws, workletNode }; native path: {} while listening
+const KEY_LOCK_SECONDS = 8;
+const liveKeyLock = { key: "", musicS: 0, lastT: 0, found: false };
 let activeView = "live";
 // Set up further down (Live and Tuner sections); declared here so the view code can call them.
 let stopLiveAny = () => {};
@@ -557,7 +563,35 @@ async function analyzeFile(file) {
 
 function resetLivePanel() {
   livePanelState.lastResult = null;
+  liveKeyLock.key = "";
+  liveKeyLock.musicS = 0;
+  liveKeyLock.lastT = 0;
+  liveKeyLock.found = false;
   renderResult(liveResults, {}, livePanelState);
+}
+
+/**
+ * Live listening stops by itself once the key has held for KEY_LOCK_SECONDS
+ * of actual playing (silence doesn't count, and a change of key starts the
+ * count again). The key and its chords stay on screen; the mic starts over.
+ */
+function liveResult(result) {
+  const L = liveKeyLock;
+  const now = performance.now();
+  const dt = L.lastT ? Math.min(0.5, (now - L.lastT) / 1000) : 0;
+  L.lastT = now;
+  if (!result.topScale || result.topScale !== L.key) {
+    L.key = result.topScale || "";
+    L.musicS = 0;
+  } else if (result.currentChord) {
+    L.musicS += dt;
+  }
+  renderResult(liveResults, result, livePanelState);
+  if (L.key && L.musicS >= KEY_LOCK_SECONDS && liveSession) {
+    L.found = true;
+    stopLiveAny();
+    setStatus("live", "Key found: " + L.key.replace(" Major", " major").replace(" Minor", " minor") + ". Tap the mic to listen again.");
+  }
 }
 
 function setLiveUIListening() {
@@ -591,7 +625,7 @@ if (window.AndroidAudio) {
       setStatus("live", result.error, true);
       return;
     }
-    renderResult(liveResults, result, livePanelState);
+    liveResult(result);
   };
 
   window.__nativeAudioError = function (message) {
@@ -679,7 +713,7 @@ if (window.AndroidAudio) {
           setStatus("live", result.error, true);
           return;
         }
-        renderResult(liveResults, result, livePanelState);
+        liveResult(result);
       };
 
       ws.onerror = () => {

@@ -14,7 +14,9 @@ same detection engine and frontend.
 - **Live listening**: detects the song's key/scale in real time (a rolling
   ~6s window with hysteresis, so it reads as a stable "this is in X" rather
   than flickering with every chord change) and the current chord
-  independently (a fast ~1.5s window).
+  independently (a fast ~1.5s window). Once the key has held for 8 seconds
+  of playing, listening stops by itself and the key is marked found; tap
+  the mic to start over.
 - **File analysis**: drop a WAV/MP3 and get the same detection over the
   whole track.
 - **Diatonic chords** for the detected key at four complexity tiers —
