@@ -18,6 +18,10 @@ import (
 // fresh result pushed to the client.
 const analysisInterval = 250 * time.Millisecond
 
+// tunerInterval is how often a tuner reading is pushed: ~16 per second, so
+// the needle moves smoothly.
+const tunerInterval = 60 * time.Millisecond
+
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  4096,
 	WriteBufferSize: 4096,
@@ -37,7 +41,8 @@ func checkOrigin(r *http.Request) bool {
 // setupMessage is the first JSON text frame the client sends after
 // connecting, describing the PCM format that will follow.
 type setupMessage struct {
-	SampleRate int `json:"sampleRate"`
+	SampleRate int    `json:"sampleRate"`
+	Mode       string `json:"mode"` // "" (key/chord detection) or "tuner"
 }
 
 // WebSocketHandler handles GET /ws: a live mic-capture stream. The client
@@ -63,10 +68,18 @@ func WebSocketHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	analyzer := analysis.NewStreamAnalyzer(setup.SampleRate)
 	done := make(chan struct{})
-	go pushResultsLoop(conn, analyzer, done)
 	defer close(done)
+	var push func([]float64)
+	if setup.Mode == "tuner" {
+		tuner := analysis.NewTunerAnalyzer(setup.SampleRate)
+		push = tuner.Push
+		go pushTunerLoop(conn, tuner, done)
+	} else {
+		analyzer := analysis.NewStreamAnalyzer(setup.SampleRate)
+		push = analyzer.Push
+		go pushResultsLoop(conn, analyzer, done)
+	}
 
 	for {
 		msgType, data, err := conn.ReadMessage()
@@ -76,7 +89,7 @@ func WebSocketHandler(w http.ResponseWriter, r *http.Request) {
 		if msgType != websocket.BinaryMessage {
 			continue
 		}
-		analyzer.Push(decodeFloat32LE(data))
+		push(decodeFloat32LE(data))
 	}
 }
 
@@ -95,6 +108,27 @@ func pushResultsLoop(conn *websocket.Conn, analyzer *analysis.StreamAnalyzer, do
 				continue
 			}
 			result := analyzer.Analyze()
+			if err := conn.WriteJSON(result); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// pushTunerLoop is pushResultsLoop for tuner mode.
+func pushTunerLoop(conn *websocket.Conn, tuner *analysis.TunerAnalyzer, done <-chan struct{}) {
+	ticker := time.NewTicker(tunerInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			result, ok := tuner.Analyze()
+			if !ok {
+				continue
+			}
 			if err := conn.WriteJSON(result); err != nil {
 				return
 			}

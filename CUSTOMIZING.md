@@ -18,6 +18,8 @@ assets/web/sync-config.json  Firebase keys for cloud sync (gitignored; see SYNC.
 
 internal/theory/theory.go    Music theory: key profiles, diatonic chords, tiers
 internal/dsp/chroma.go       FFT -> 12-bin chroma vector extraction
+internal/dsp/pitch.go        Tuner pitch detection (YIN)
+internal/analysis/tuner.go   Tuner stream: rolling 4096-sample window
 internal/analysis/analysis.go  Glues dsp+theory together; rolling-window tuning
 internal/audio/decode.go     WAV/MP3 file decoding
 internal/api/*.go            HTTP + WebSocket endpoints

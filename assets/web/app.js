@@ -407,15 +407,33 @@ const filePanelState = createPanelState("file");
 
 let liveSession = null; // browser path: { audioContext, stream, ws, workletNode }; native path: {} while listening
 let activeView = "live";
+// Set up further down (Live and Tuner sections); declared here so the view code can call them.
+let stopLiveAny = () => {};
+let tunerActive = () => false;
+let freeMetroActive = () => false;
+const TOOL_STORAGE = "tonic.tool"; // which tool the Tools tab shows: "tuner" | "metro"
+let activeTool = (() => {
+  try {
+    return localStorage.getItem(TOOL_STORAGE) === "metro" ? "metro" : "tuner";
+  } catch (e) {
+    return "tuner";
+  }
+})();
+/** The status line belongs to a view, except the Tools tab, where each tool has its own. */
+function statusKey(view) {
+  return view === "tuner" && activeTool === "metro" ? "metro" : view;
+}
 const statusText = {
   live: { text: "Tap the mic and play some chords", error: false },
   file: { text: "Analyze a WAV or MP3 from your device", error: false },
   sets: { text: "Change a song's key and its chords follow", error: false },
+  tuner: { text: "Tap the mic to start the tuner", error: false },
+  metro: { text: "Set a tempo, then tap play", error: false },
 };
 
 function setStatus(view, text, isError) {
   statusText[view] = { text: text || "", error: !!isError };
-  if (view === activeView) {
+  if (view === statusKey(activeView)) {
     statusEl.textContent = statusText[view].text;
     statusEl.classList.toggle("error", statusText[view].error);
   }
@@ -428,16 +446,29 @@ function syncMainButton() {
   const saveMode = setsMode && setsSaveMode();
   liveToggle.classList.toggle("add", setsMode && !saveMode);
   liveToggle.classList.toggle("save", saveMode);
-  liveToggle.classList.toggle("stop", activeView === "live" && !!liveSession);
+  const metroMode = activeView === "tuner" && activeTool === "metro";
+  const tunerMode = activeView === "tuner" && !metroMode;
+  liveToggle.classList.toggle("play", metroMode && !freeMetroActive());
+  liveToggle.classList.toggle(
+    "stop",
+    (activeView === "live" && !!liveSession) || (tunerMode && tunerActive()) || (metroMode && freeMetroActive())
+  );
   liveToggle.setAttribute(
     "aria-label",
-    fileMode ? "Choose an audio file" : saveMode ? "Done" : setsMode ? "Add a song" : liveSession ? "Stop listening" : "Start listening"
+    metroMode
+      ? freeMetroActive() ? "Stop the metronome" : "Start the metronome"
+      : tunerMode
+      ? tunerActive() ? "Stop the tuner" : "Start the tuner"
+      : fileMode ? "Choose an audio file" : saveMode ? "Done" : setsMode ? "Add a song" : liveSession ? "Stop listening" : "Start listening"
   );
-  // Notes (live detected pitches) mean nothing for a set list.
-  PREFS.notes.button.style.visibility = setsMode ? "hidden" : "";
+  // Notes (live detected pitches) mean nothing for a set list; neither toggle applies to the tuner.
+  const toolsMode = activeView === "tuner";
+  PREFS.notes.button.style.visibility = setsMode || toolsMode ? "hidden" : "";
+  PREFS.chords.button.style.visibility = toolsMode ? "hidden" : "";
 }
 
 function switchView(view) {
+  if (activeView === "tuner" && view !== "tuner") stopTuner();
   activeView = view;
   document.querySelectorAll(".tab").forEach((t) => {
     const on = t.dataset.view === view;
@@ -447,8 +478,10 @@ function switchView(view) {
   document.getElementById("view-live").hidden = view !== "live";
   document.getElementById("view-file").hidden = view !== "file";
   document.getElementById("view-sets").hidden = view !== "sets";
+  document.getElementById("view-tuner").hidden = view !== "tuner";
   if (view === "sets") syncActiveJump(); // positions are only real once visible
-  setStatus(view, statusText[view].text, statusText[view].error);
+  const key = statusKey(view);
+  setStatus(key, statusText[key].text, statusText[key].error);
   syncMainButton();
 }
 
@@ -466,6 +499,13 @@ liveToggle.addEventListener(
     } else if (activeView === "sets") {
       e.stopImmediatePropagation();
       toggleAddSong();
+    } else if (activeView === "tuner" && activeTool === "metro") {
+      e.stopImmediatePropagation();
+      metroToggle(FREE_METRO);
+    } else if (activeView === "tuner") {
+      e.stopImmediatePropagation();
+      if (tunerActive()) stopTuner();
+      else startTuner();
     }
   },
   true
@@ -546,6 +586,7 @@ if (window.AndroidAudio) {
   // instead, with results pushed back in here via these two callbacks.
   window.__nativeAudioResult = function (jsonStr) {
     const result = JSON.parse(jsonStr);
+    if (result.mode === "tuner") return tunerResult(result);
     if (result.error) {
       setStatus("live", result.error, true);
       return;
@@ -554,15 +595,20 @@ if (window.AndroidAudio) {
   };
 
   window.__nativeAudioError = function (message) {
+    if (tunerActive()) return stopTuner(message);
     liveSession = null;
     setLiveUIIdle(message);
   };
 
+  stopLiveAny = () => {
+    if (!liveSession) return;
+    window.AndroidAudio.stopListening();
+    liveSession = null;
+    setLiveUIIdle();
+  };
   liveToggle.addEventListener("click", () => {
     if (liveSession) {
-      window.AndroidAudio.stopListening();
-      liveSession = null;
-      setLiveUIIdle();
+      stopLiveAny();
     } else {
       liveToggle.disabled = true;
       setStatus("live", "Requesting microphone access…");
@@ -573,6 +619,7 @@ if (window.AndroidAudio) {
     }
   });
 } else {
+  stopLiveAny = () => stopLive();
   liveToggle.addEventListener("click", () => {
     if (liveSession) {
       stopLive();
@@ -664,6 +711,411 @@ if (window.AndroidAudio) {
     setLiveUIIdle();
   }
 }
+
+// ---------- Tuner view ----------
+//
+// Same mic path as Live (browser worklet or Android's native capture ->
+// /ws), but the setup message asks for mode "tuner" and the Go server
+// answers ~16 times a second with { mode: "tuner", freq, clarity, level }.
+// Note names and cents are worked out here against the chosen A4.
+
+const TUNER_STORAGE = "tonic.tuner";
+const TUNER_NOTES = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+// Open strings as MIDI note numbers, lowest string first.
+const TUNER_INSTRUMENTS = [
+  { id: "chromatic", label: "Chromatic", strings: [] },
+  { id: "guitar", label: "Guitar", strings: [40, 45, 50, 55, 59, 64] },
+  { id: "dropd", label: "Drop D", strings: [38, 45, 50, 55, 59, 64] },
+  { id: "bass", label: "Bass", strings: [28, 33, 38, 43] },
+  { id: "ukulele", label: "Ukulele", strings: [67, 60, 64, 69] },
+  { id: "violin", label: "Violin", strings: [55, 62, 69, 76] },
+];
+const TUNER_IN_TUNE = 5; // cents either side that count as in tune
+const TUNER_IN_TUNE_EXIT = 7; // once in tune, stay green until this far off (stops flicker at the edge)
+const TUNER_HOLD_MS = 1500; // keep the last note on screen this long after the sound stops
+// Smoothing. Readings arrive ~16 a second, each a little different (a plucked
+// string wavers, and its first moments ring sharp). A median of the last few
+// drops one-off glitches; an average in the log domain then steadies it.
+const TUNER_MEDIAN = 5;
+const TUNER_SMOOTH = 0.3; // share of each new reading in the running estimate
+const TUNER_NEW_NOTE_FRAMES = 3; // readings in a row needed to switch to a different note
+const TUNER_NEEDLE_MS = 110; // needle glide time constant
+const TUNER_TEXT_MS = 250; // shortest gap between updates of the cents/Hz text
+
+const tunerEls = {
+  root: document.getElementById("tuner"),
+  insts: document.getElementById("tuner-insts"),
+  ticks: document.getElementById("tuner-ticks"),
+  needle: document.getElementById("tuner-needle"),
+  note: document.getElementById("tuner-note"),
+  oct: document.getElementById("tuner-oct"),
+  cents: document.getElementById("tuner-cents"),
+  freq: document.getElementById("tuner-freq"),
+  strings: document.getElementById("tuner-strings"),
+  ref: document.getElementById("tuner-ref"),
+};
+
+const tunerUI = (() => {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(TUNER_STORAGE)) || {};
+  } catch (e) {
+    /* ignore */
+  }
+  return {
+    inst: TUNER_INSTRUMENTS.some((i) => i.id === saved.inst) ? saved.inst : "guitar",
+    ref: Number.isFinite(saved.ref) && saved.ref >= 415 && saved.ref <= 466 ? saved.ref : 440,
+    lock: null, // index of a string tapped to tune just that one
+    session: null, // browser: { audioContext, stream, ws, workletNode }; Android: {}
+    recent: [], // last few frequencies, for a median
+    est: 0, // smoothed frequency on screen (0 = nothing heard)
+    pending: null, // { freq, count }: a different note, waiting to be confirmed
+    inTune: false,
+    stringIdx: null, // string the reading was matched to
+    stringsShown: "", // what the string row was last drawn with
+    needle: 0, // needle angle now (cents) ...
+    needleTarget: 0, // ... and where it's gliding to
+    needleFrame: 0,
+    needleT: 0,
+    textKind: "", // note + state the text last showed
+    textAt: 0,
+    holdTimer: null,
+  };
+})();
+
+function saveTunerPrefs() {
+  try {
+    localStorage.setItem(TUNER_STORAGE, JSON.stringify({ inst: tunerUI.inst, ref: tunerUI.ref }));
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function tunerInstrument() {
+  return TUNER_INSTRUMENTS.find((i) => i.id === tunerUI.inst);
+}
+
+function midiName(midi) {
+  return { name: TUNER_NOTES[mod12(midi)], octave: Math.floor(midi / 12) - 1 };
+}
+
+// Gauge: ±50 cents across the half circle.
+const GAUGE = { cx: 120, cy: 120, r: 98, degPerCent: 90 / 50 };
+
+function gaugePoint(cents, r) {
+  const a = ((cents * GAUGE.degPerCent) * Math.PI) / 180;
+  return [GAUGE.cx + r * Math.sin(a), GAUGE.cy - r * Math.cos(a)];
+}
+
+(function buildGauge() {
+  const ns = "http://www.w3.org/2000/svg";
+  const [zx1, zy1] = gaugePoint(-TUNER_IN_TUNE, GAUGE.r);
+  const [zx2, zy2] = gaugePoint(TUNER_IN_TUNE, GAUGE.r);
+  const zone = document.querySelector(".tuner-zone");
+  zone.setAttribute("d", `M ${zx1.toFixed(1)} ${zy1.toFixed(1)} A ${GAUGE.r} ${GAUGE.r} 0 0 1 ${zx2.toFixed(1)} ${zy2.toFixed(1)}`);
+  for (let c = -50; c <= 50; c += 10) {
+    const [x1, y1] = gaugePoint(c, GAUGE.r - (c === 0 ? 14 : 9));
+    const [x2, y2] = gaugePoint(c, GAUGE.r - 2);
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", x1.toFixed(1));
+    line.setAttribute("y1", y1.toFixed(1));
+    line.setAttribute("x2", x2.toFixed(1));
+    line.setAttribute("y2", y2.toFixed(1));
+    line.setAttribute("class", "tuner-tick" + (c === 0 ? " center" : ""));
+    tunerEls.ticks.appendChild(line);
+  }
+  for (const [c, text] of [
+    [-50, "−50"],
+    [50, "+50"],
+  ]) {
+    const [x, y] = gaugePoint(c * 0.9, GAUGE.r - 24);
+    const t = document.createElementNS(ns, "text");
+    t.setAttribute("x", x.toFixed(1));
+    t.setAttribute("y", (y + 4).toFixed(1));
+    t.setAttribute("class", "tuner-scale");
+    t.textContent = text;
+    tunerEls.ticks.appendChild(t);
+  }
+})();
+
+function renderTunerInstruments() {
+  tunerEls.insts.innerHTML = "";
+  for (const inst of TUNER_INSTRUMENTS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pill-btn small";
+    b.textContent = inst.label;
+    b.setAttribute("aria-pressed", inst.id === tunerUI.inst ? "true" : "false");
+    b.addEventListener("click", () => {
+      tunerUI.inst = inst.id;
+      tunerUI.lock = null;
+      tunerUI.stringIdx = null;
+      saveTunerPrefs();
+      renderTunerInstruments();
+      renderTunerStrings();
+      if (tunerUI.est) showTunerReading(tunerUI.est);
+    });
+    tunerEls.insts.appendChild(b);
+  }
+}
+
+function renderTunerStrings(active, inTune) {
+  const inst = tunerInstrument();
+  const key = [inst.id, active, inTune, tunerUI.lock].join();
+  if (key === tunerUI.stringsShown) return;
+  tunerUI.stringsShown = key;
+  tunerEls.strings.hidden = !inst.strings.length;
+  tunerEls.strings.innerHTML = "";
+  inst.strings.forEach((midi, i) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tuner-string" + (i === active ? (inTune ? " active in-tune" : " active") : "") + (i === tunerUI.lock ? " locked" : "");
+    const n = midiName(midi);
+    b.innerHTML = "";
+    const name = document.createElement("span");
+    name.textContent = n.name;
+    const sub = document.createElement("sub");
+    sub.textContent = n.octave;
+    b.append(name, sub);
+    b.setAttribute("aria-pressed", i === tunerUI.lock ? "true" : "false");
+    b.setAttribute("aria-label", "String " + (inst.strings.length - i) + ", " + n.name + n.octave + (i === tunerUI.lock ? " (tuning only this string)" : ""));
+    b.addEventListener("click", () => {
+      tunerUI.lock = tunerUI.lock === i ? null : i;
+      tunerUI.stringIdx = null;
+      renderTunerStrings(active, inTune);
+      if (tunerUI.est) showTunerReading(tunerUI.est);
+    });
+    li.appendChild(b);
+    tunerEls.strings.appendChild(li);
+  });
+}
+
+function median(arr) {
+  const s = [...arr].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
+function renderTunerRef() {
+  tunerEls.ref.textContent = tunerUI.ref;
+}
+
+function bumpTunerRef(d) {
+  tunerUI.ref = Math.min(466, Math.max(415, tunerUI.ref + d));
+  saveTunerPrefs();
+  renderTunerRef();
+  if (tunerUI.est) showTunerReading(tunerUI.est);
+}
+document.getElementById("tuner-ref-down").addEventListener("click", () => bumpTunerRef(-1));
+document.getElementById("tuner-ref-up").addEventListener("click", () => bumpTunerRef(1));
+
+/** Puts a frequency on screen: the note (or the instrument's nearest string) and how far off it is. */
+function showTunerReading(freq) {
+  const ref = tunerUI.ref;
+  const midiF = 69 + 12 * Math.log2(freq / ref);
+  const inst = tunerInstrument();
+  let target;
+  let stringIdx = null;
+  if (inst.strings.length) {
+    if (tunerUI.lock !== null) stringIdx = tunerUI.lock;
+    else {
+      stringIdx = 0;
+      inst.strings.forEach((m, i) => {
+        if (Math.abs(m - midiF) < Math.abs(inst.strings[stringIdx] - midiF)) stringIdx = i;
+      });
+      // Between two strings, stay on the current one until the other is clearly closer.
+      const cur = tunerUI.stringIdx;
+      if (cur !== null && cur < inst.strings.length && cur !== stringIdx && Math.abs(inst.strings[cur] - midiF) - Math.abs(inst.strings[stringIdx] - midiF) < 0.5) stringIdx = cur;
+      tunerUI.stringIdx = stringIdx;
+    }
+    target = inst.strings[stringIdx];
+  } else {
+    target = Math.round(midiF);
+  }
+  const cents = (midiF - target) * 100;
+  const inTune = Math.abs(cents) <= (tunerUI.inTune ? TUNER_IN_TUNE_EXIT : TUNER_IN_TUNE);
+  tunerUI.inTune = inTune;
+  const n = midiName(target);
+  tunerEls.note.textContent = n.name;
+  tunerEls.oct.textContent = n.octave;
+  const off = Math.round(cents);
+  const text = inTune
+    ? "In tune"
+    : Math.abs(off) >= 100
+      ? (off < 0 ? "Way flat · tune up" : "Way sharp · tune down")
+      : (off < 0 ? "♭ " + Math.abs(off) + " cents · tune up" : "♯ " + off + " cents · tune down");
+  // The numbers change a few times a second at most, so they can be read;
+  // a change of note or of in-tune shows at once.
+  const now = performance.now();
+  const kind = n.name + n.octave + inTune + (cents < 0);
+  if (kind !== tunerUI.textKind || now - tunerUI.textAt >= TUNER_TEXT_MS) {
+    tunerEls.cents.textContent = text;
+    tunerEls.freq.textContent = freq.toFixed(1) + " Hz";
+    tunerUI.textKind = kind;
+    tunerUI.textAt = now;
+  }
+  moveNeedle(Math.max(-50, Math.min(50, cents)));
+  tunerEls.root.classList.toggle("in-tune", inTune);
+  tunerEls.root.classList.toggle("flat", !inTune && cents < 0);
+  tunerEls.root.classList.toggle("sharp", !inTune && cents > 0);
+  tunerEls.root.classList.add("heard");
+  tunerEls.root.classList.remove("idle");
+  renderTunerStrings(stringIdx, inTune);
+}
+
+/** Glides the needle toward a new angle instead of snapping to each reading. */
+function moveNeedle(cents) {
+  tunerUI.needleTarget = cents;
+  if (tunerUI.needleFrame) return;
+  tunerUI.needleT = performance.now();
+  const step = (now) => {
+    const dt = Math.max(0, Math.min(100, now - tunerUI.needleT));
+    tunerUI.needleT = now;
+    const d = tunerUI.needleTarget - tunerUI.needle;
+    tunerUI.needle = Math.abs(d) < 0.05 ? tunerUI.needleTarget : tunerUI.needle + d * (1 - Math.exp(-dt / TUNER_NEEDLE_MS));
+    tunerEls.needle.style.transform = "rotate(" + (tunerUI.needle * GAUGE.degPerCent).toFixed(2) + "deg)";
+    tunerUI.needleFrame = tunerUI.needle === tunerUI.needleTarget ? 0 : requestAnimationFrame(step);
+  };
+  tunerUI.needleFrame = requestAnimationFrame(step);
+}
+
+function clearTunerReading(message) {
+  tunerUI.recent = [];
+  tunerUI.est = 0;
+  tunerUI.pending = null;
+  tunerUI.inTune = false;
+  tunerUI.stringIdx = null;
+  tunerUI.textKind = "";
+  tunerEls.root.classList.remove("heard", "in-tune", "flat", "sharp");
+  tunerEls.root.classList.add("idle");
+  moveNeedle(0);
+  tunerEls.note.textContent = "–";
+  tunerEls.oct.textContent = "";
+  tunerEls.freq.textContent = "";
+  tunerEls.cents.textContent = message || "";
+  renderTunerStrings();
+}
+
+/** One reading from the server. Unclear frames are ignored; the last note stays a moment. */
+function tunerResult(r) {
+  if (!tunerUI.session) return;
+  if (r.freq > 0 && r.clarity >= 0.85) {
+    const semis = (a, b) => Math.abs(12 * Math.log2(a / b));
+    if (tunerUI.est && semis(r.freq, tunerUI.est) > 0.7) {
+      // Far from the note on screen: a glitch (often an octave slip) or a
+      // new note. Switch only once several readings in a row agree.
+      const p = tunerUI.pending;
+      tunerUI.pending = p && semis(r.freq, p.freq) <= 0.5 ? { freq: r.freq, count: p.count + 1 } : { freq: r.freq, count: 1 };
+      if (tunerUI.pending.count < TUNER_NEW_NOTE_FRAMES) return;
+      tunerUI.recent = [];
+      tunerUI.est = 0;
+    }
+    tunerUI.pending = null;
+    tunerUI.recent.push(r.freq);
+    if (tunerUI.recent.length > TUNER_MEDIAN) tunerUI.recent.shift();
+    const m = median(tunerUI.recent);
+    tunerUI.est = tunerUI.est ? tunerUI.est * Math.pow(m / tunerUI.est, TUNER_SMOOTH) : m;
+    showTunerReading(tunerUI.est);
+    clearTimeout(tunerUI.holdTimer);
+    tunerUI.holdTimer = setTimeout(() => {
+      if (tunerUI.session) clearTunerReading("Play one string at a time");
+    }, TUNER_HOLD_MS);
+  } else if (!tunerUI.est) {
+    tunerEls.cents.textContent = r.level > 0.002 ? "Play one string at a time" : "Listening…";
+  }
+}
+
+function startTuner() {
+  if (tunerUI.session) return;
+  stopLiveAny(); // one mic user at a time
+  metroStop(); // the mic would hear the clicks
+  clearTunerReading("Listening…");
+  if (window.AndroidAudio && typeof window.AndroidAudio.startTuner === "function") {
+    tunerUI.session = {};
+    window.AndroidAudio.startTuner();
+    tunerStarted();
+    return;
+  }
+  startTunerBrowser();
+}
+
+async function startTunerBrowser() {
+  const session = { audioContext: null, stream: null, ws: null, workletNode: null };
+  tunerUI.session = session;
+  liveToggle.disabled = true;
+  try {
+    session.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (err) {
+    tunerUI.session = null;
+    liveToggle.disabled = false;
+    clearTunerReading();
+    setStatus("tuner", "Microphone access failed (" + err.name + "): " + err.message, true);
+    return;
+  }
+  if (tunerUI.session !== session) return stopTunerSession(session); // stopped while asking
+  try {
+    session.audioContext = new AudioContext();
+    await session.audioContext.audioWorklet.addModule("/worklet.js");
+    const ws = new WebSocket((location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/ws");
+    session.ws = ws;
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ sampleRate: session.audioContext.sampleRate, mode: "tuner" }));
+      const source = session.audioContext.createMediaStreamSource(session.stream);
+      session.workletNode = new AudioWorkletNode(session.audioContext, "pcm-capture-processor");
+      session.workletNode.port.onmessage = (e) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(e.data.buffer);
+      };
+      source.connect(session.workletNode);
+      tunerStarted();
+    };
+    ws.onmessage = (e) => tunerResult(JSON.parse(e.data));
+    ws.onerror = () => setStatus("tuner", "Connection error.", true);
+    ws.onclose = () => {
+      if (tunerUI.session === session) stopTuner();
+    };
+  } catch (err) {
+    setStatus("tuner", "Could not start the tuner (" + err.name + "): " + err.message, true);
+    stopTuner();
+  }
+}
+
+function tunerStarted() {
+  liveToggle.disabled = false;
+  syncMainButton();
+  setStatus("tuner", "Play one string at a time. Tap a string to tune only that one.");
+}
+
+function stopTunerSession(session) {
+  if (session.workletNode) session.workletNode.disconnect();
+  if (session.stream) session.stream.getTracks().forEach((t) => t.stop());
+  if (session.ws && session.ws.readyState <= WebSocket.OPEN) session.ws.close();
+  if (session.audioContext) session.audioContext.close();
+}
+
+function stopTuner(message) {
+  const session = tunerUI.session;
+  if (!session) return;
+  tunerUI.session = null;
+  clearTimeout(tunerUI.holdTimer);
+  if (window.AndroidAudio && typeof window.AndroidAudio.startTuner === "function") window.AndroidAudio.stopListening();
+  else stopTunerSession(session);
+  liveToggle.disabled = false;
+  clearTunerReading();
+  syncMainButton();
+  setStatus("tuner", message || "Tap the mic to start the tuner", !!message);
+}
+
+// The tuner only listens while its tab is open (and the app is on screen).
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopTuner();
+});
+
+renderTunerInstruments();
+renderTunerRef();
+clearTunerReading();
+
+tunerActive = () => !!tunerUI.session;
 
 // ---------- Sets view (programs > sets > songs) ----------
 //
@@ -1008,12 +1460,31 @@ const TEMPO_MAX = 300;
 const TEMPO_SIGS = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8"];
 const DEFAULT_TEMPO = { bpm: 100, sig: "4/4" };
 const METRO_MUTE_STORAGE = "tonic.metroMute";
+const METRO_FREE_STORAGE = "tonic.metronome"; // the Tools tab metronome's own { bpm, sig, sub }
+const METRO_SUBS = [1, 2, 3, 4]; // clicks per beat: beats, eighths, triplets, sixteenths
+
+// The Tools tab metronome plays through the same engine as a song's, as a
+// stand-in "song" that is never saved in a set (so only one click ever plays).
+const FREE_METRO = {
+  id: "__metronome",
+  title: "Metronome",
+  tempo: (() => {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(METRO_FREE_STORAGE));
+    } catch (e) {
+      /* ignore */
+    }
+    const t = saved && Number.isFinite(saved.bpm) ? saved : DEFAULT_TEMPO;
+    return { bpm: clampBpm(t.bpm), sig: TEMPO_SIGS.includes(t.sig) ? t.sig : "4/4", sub: METRO_SUBS.includes(t.sub) ? t.sub : 1 };
+  })(),
+};
 
 /** A song's tempo, or null. Stored as { bpm, sig } on the song, so it syncs/exports with it. */
 function songTempo(song) {
   const t = song && song.tempo;
   if (!t || !Number.isFinite(t.bpm)) return null;
-  return { bpm: clampBpm(t.bpm), sig: TEMPO_SIGS.includes(t.sig) ? t.sig : "4/4" };
+  return { bpm: clampBpm(t.bpm), sig: TEMPO_SIGS.includes(t.sig) ? t.sig : "4/4", sub: METRO_SUBS.includes(t.sub) ? t.sub : 1 };
 }
 
 function clampBpm(n) {
@@ -1032,6 +1503,7 @@ function beatAccent(sig, i) {
 }
 
 function findSongById(id) {
+  if (id === FREE_METRO.id) return FREE_METRO;
   for (const p of progData.programs) for (const s of p.sets) for (const song of s.songs) if (song.id === id) return song;
   return null;
 }
@@ -1040,6 +1512,8 @@ const METRO = {
   ctx: null,
   songId: null,
   beat: 0, // next beat index within the bar
+  part: 0, // next click within the beat (when a beat is split into several clicks)
+  wakeLock: null,
   nextTime: 0, // AudioContext time of the next click
   timer: null,
   shown: -1, // beat currently lit
@@ -1093,9 +1567,11 @@ function metroStart(song) {
   }
   METRO.songId = song.id;
   METRO.beat = 0;
+  METRO.part = 0;
   METRO.nextTime = METRO.ctx.currentTime + 0.06;
   METRO.timer = setInterval(metroSchedule, 25);
   metroSchedule();
+  metroKeepAwake(true);
   renderTempoControls();
 }
 
@@ -1105,7 +1581,25 @@ function metroStop() {
   METRO.timer = null;
   METRO.songId = null;
   METRO.shown = -1;
+  metroKeepAwake(false);
   renderTempoControls();
+}
+
+/** Keeps the screen on while clicking: Android stops the click when the screen goes off. */
+function metroKeepAwake(on) {
+  if (!on) {
+    if (METRO.wakeLock) METRO.wakeLock.release().catch(() => {});
+    METRO.wakeLock = null;
+    return;
+  }
+  if (!navigator.wakeLock || METRO.wakeLock) return;
+  navigator.wakeLock
+    .request("screen")
+    .then((lock) => {
+      if (METRO.songId) METRO.wakeLock = lock;
+      else lock.release().catch(() => {});
+    })
+    .catch(() => {}); // not allowed here; the click still plays
 }
 
 /** Look-ahead scheduler: queues clicks ~0.12s ahead so timer jitter never shows in the audio. */
@@ -1117,12 +1611,26 @@ function metroSchedule() {
   const beats = sigBeats(t.sig);
   if (METRO.nextTime < ctx.currentTime - 0.2) METRO.nextTime = ctx.currentTime + 0.05; // woke from a stall
   while (METRO.nextTime < ctx.currentTime + 0.12) {
+    if (METRO.part >= t.sub) {
+      METRO.part = 0; // clicks per beat lowered mid-beat
+      METRO.beat++;
+    }
     const beat = METRO.beat % beats;
-    metroClick(METRO.nextTime, beatAccent(t.sig, beat));
-    const delay = Math.max(0, (METRO.nextTime - ctx.currentTime) * 1000);
-    setTimeout(() => metroShowBeat(beat), delay);
-    METRO.nextTime += 60 / t.bpm;
-    METRO.beat = beat + 1;
+    if (METRO.part === 0) {
+      metroClick(METRO.nextTime, beatAccent(t.sig, beat));
+      const delay = Math.max(0, (METRO.nextTime - ctx.currentTime) * 1000);
+      setTimeout(() => metroShowBeat(beat), delay);
+    } else {
+      metroClick(METRO.nextTime, 3);
+    }
+    METRO.nextTime += 60 / t.bpm / t.sub;
+    METRO.part++;
+    if (METRO.part >= t.sub) {
+      METRO.part = 0;
+      METRO.beat = beat + 1;
+    } else {
+      METRO.beat = beat;
+    }
   }
 }
 
@@ -1131,8 +1639,9 @@ function metroClick(time, accent) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = "triangle";
-  osc.frequency.value = accent === 0 ? 1760 : accent === 1 ? 1320 : 990;
-  const peak = accent === 0 ? 0.9 : accent === 1 ? 0.6 : 0.45;
+  // 0 downbeat, 1 group start, 2 beat, 3 a click between beats (softer, lower).
+  osc.frequency.value = accent === 0 ? 1760 : accent === 1 ? 1320 : accent === 2 ? 990 : 740;
+  const peak = accent === 0 ? 0.9 : accent === 1 ? 0.6 : accent === 2 ? 0.45 : 0.2;
   gain.gain.setValueAtTime(0.0001, time);
   gain.gain.exponentialRampToValueAtTime(peak, time + 0.002);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
@@ -1246,6 +1755,8 @@ function renderTempoControls() {
     if (song) fillTempoControl(box, song);
   }
   if (tempoUI.song) renderTempoPanel();
+  renderMetroView();
+  syncMainButton();
 }
 
 // ---------- Tempo panel (set BPM, tap tempo, time signature) ----------
@@ -1269,7 +1780,7 @@ const tempoUI = { song: null, taps: [] };
 
 function openTempo(song) {
   tempoUI.song = song;
-  tempoUI.taps = []; // nothing is saved until a value is changed or Play is pressed
+  tempoUI.taps.length = 0; // nothing is saved until a value is changed or Play is pressed
   tempoEls.title.textContent = song.title;
   tempoEls.root.hidden = false;
   renderTempoPanel();
@@ -1319,8 +1830,8 @@ for (const sig of TEMPO_SIGS) {
   tempoEls.sigs.appendChild(b);
 }
 
-// Hold − / + to keep changing.
-function holdRepeat(btn, step) {
+// Hold − / + to keep changing. bpmNow() reads the tempo, set() changes it.
+function holdRepeat(btn, step, bpmNow = () => (songTempo(tempoUI.song) || DEFAULT_TEMPO).bpm, set = setTempo) {
   let timer = null;
   const stop = () => {
     clearTimeout(timer);
@@ -1329,7 +1840,7 @@ function holdRepeat(btn, step) {
   btn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     const bump = (wait) => {
-      setTempo({ bpm: (songTempo(tempoUI.song) || DEFAULT_TEMPO).bpm + step });
+      set({ bpm: bpmNow() + step });
       timer = setTimeout(() => bump(Math.max(40, wait * 0.8)), wait);
     };
     bump(400);
@@ -1338,7 +1849,7 @@ function holdRepeat(btn, step) {
   btn.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      setTempo({ bpm: (songTempo(tempoUI.song) || DEFAULT_TEMPO).bpm + step });
+      set({ bpm: bpmNow() + step });
     }
   });
 }
@@ -1348,20 +1859,22 @@ holdRepeat(tempoEls.up, 1);
 tempoEls.range.addEventListener("input", () => setTempo({ bpm: Number(tempoEls.range.value) }));
 
 // Tap tempo: the average of the last few taps; a pause of 2s starts over.
-tempoEls.tap.addEventListener("pointerdown", (e) => {
-  e.preventDefault();
-  const now = performance.now();
-  const taps = tempoUI.taps;
-  if (taps.length && now - taps[taps.length - 1] > 2000) taps.length = 0;
-  taps.push(now);
-  if (taps.length > 6) taps.shift();
-  tempoEls.tap.classList.remove("tick");
-  void tempoEls.tap.offsetWidth;
-  tempoEls.tap.classList.add("tick");
-  if (taps.length < 2) return;
-  const avg = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
-  setTempo({ bpm: 60000 / avg });
-});
+function tapTempo(btn, taps, set) {
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const now = performance.now();
+    if (taps.length && now - taps[taps.length - 1] > 2000) taps.length = 0;
+    taps.push(now);
+    if (taps.length > 6) taps.shift();
+    btn.classList.remove("tick");
+    void btn.offsetWidth;
+    btn.classList.add("tick");
+    if (taps.length < 2) return;
+    const avg = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+    set({ bpm: 60000 / avg });
+  });
+}
+tapTempo(tempoEls.tap, tempoUI.taps, setTempo);
 
 tempoEls.play.addEventListener("click", () => metroToggle(tempoUI.song));
 tempoEls.clear.addEventListener("click", () => {
@@ -1377,6 +1890,134 @@ tempoEls.root.addEventListener("click", (e) => {
   if (e.target === tempoEls.root) closeTempo(); // tap outside the panel
 });
 window.addEventListener("popstate", closeTempo);
+
+// ---------- Tools tab: metronome ----------
+
+const metroEls = {
+  root: document.getElementById("metro"),
+  dots: document.getElementById("metro-dots"),
+  bpm: document.getElementById("metro-bpm"),
+  marking: document.getElementById("metro-marking"),
+  down: document.getElementById("metro-down"),
+  up: document.getElementById("metro-up"),
+  range: document.getElementById("metro-range"),
+  sigs: document.getElementById("metro-sigs"),
+  subs: document.getElementById("metro-subs"),
+  tap: document.getElementById("metro-tap"),
+  mute: document.getElementById("metro-mute"),
+};
+const metroTaps = [];
+freeMetroActive = () => metroPlaying(FREE_METRO);
+
+/** The usual Italian name for a tempo, as a hint. */
+function tempoMarking(bpm) {
+  const names = [
+    [45, "Grave"],
+    [60, "Largo"],
+    [66, "Larghetto"],
+    [76, "Adagio"],
+    [108, "Andante"],
+    [120, "Moderato"],
+    [156, "Allegro"],
+    [176, "Vivace"],
+    [200, "Presto"],
+  ];
+  for (const [below, name] of names) if (bpm < below) return name;
+  return "Prestissimo";
+}
+
+function setFreeTempo(patch) {
+  const t = { ...FREE_METRO.tempo, ...patch };
+  t.bpm = clampBpm(t.bpm);
+  FREE_METRO.tempo = t;
+  try {
+    localStorage.setItem(METRO_FREE_STORAGE, JSON.stringify(t));
+  } catch (e) {
+    /* ignore */
+  }
+  renderMetroView(); // a playing click picks the change up on its next click
+}
+
+function renderMetroView() {
+  const t = FREE_METRO.tempo;
+  const playing = metroPlaying(FREE_METRO);
+  metroEls.bpm.textContent = t.bpm;
+  metroEls.marking.textContent = tempoMarking(t.bpm);
+  if (Number(metroEls.range.value) !== t.bpm) metroEls.range.value = t.bpm;
+  const dotsKey = t.sig + playing;
+  if (metroEls.dots.dataset.key !== dotsKey) {
+    metroEls.dots.dataset.key = dotsKey;
+    metroEls.dots.innerHTML = "";
+    metroEls.dots.appendChild(beatDots(t, FREE_METRO.id));
+  }
+  if (playing) metroEls.dots.dataset.metroSong = FREE_METRO.id;
+  else delete metroEls.dots.dataset.metroSong;
+  metroEls.root.classList.toggle("playing", playing);
+  for (const b of metroEls.sigs.children) b.setAttribute("aria-pressed", b.dataset.sig === t.sig ? "true" : "false");
+  for (const b of metroEls.subs.children) b.setAttribute("aria-pressed", Number(b.dataset.sub) === t.sub ? "true" : "false");
+  metroEls.mute.replaceWith((metroEls.mute = muteButton("pill-btn tempo-mute-pill")));
+  metroEls.mute.id = "metro-mute";
+}
+
+for (const sig of TEMPO_SIGS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pill-btn tempo-sig";
+  b.dataset.sig = sig;
+  b.textContent = sig;
+  b.addEventListener("click", () => setFreeTempo({ sig }));
+  metroEls.sigs.appendChild(b);
+}
+for (const [sub, label, name] of [
+  [1, "1", "One click per beat"],
+  [2, "2", "Two clicks per beat (eighths)"],
+  [3, "3", "Three clicks per beat (triplets)"],
+  [4, "4", "Four clicks per beat (sixteenths)"],
+]) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pill-btn tempo-sig metro-sub";
+  b.dataset.sub = sub;
+  b.textContent = label;
+  b.setAttribute("aria-label", name);
+  b.addEventListener("click", () => setFreeTempo({ sub }));
+  metroEls.subs.appendChild(b);
+}
+holdRepeat(metroEls.down, -1, () => FREE_METRO.tempo.bpm, setFreeTempo);
+holdRepeat(metroEls.up, 1, () => FREE_METRO.tempo.bpm, setFreeTempo);
+metroEls.range.addEventListener("input", () => setFreeTempo({ bpm: Number(metroEls.range.value) }));
+tapTempo(metroEls.tap, metroTaps, setFreeTempo);
+
+// Space starts/stops it on a keyboard (even with one of its buttons focused,
+// whose own Space-click is cancelled on keyup).
+const metroSpace = (e) =>
+  e.key === " " && activeView === "tuner" && activeTool === "metro" && !(e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"));
+document.addEventListener("keydown", (e) => {
+  if (!metroSpace(e)) return;
+  e.preventDefault();
+  if (!e.repeat) metroToggle(FREE_METRO);
+});
+document.addEventListener("keyup", (e) => {
+  if (metroSpace(e)) e.preventDefault();
+});
+
+// Tuner | Metronome switch at the top of the Tools tab.
+function showTool(tool) {
+  if (tool === "metro") stopTuner();
+  activeTool = tool;
+  try {
+    localStorage.setItem(TOOL_STORAGE, tool);
+  } catch (e) {
+    /* ignore */
+  }
+  for (const b of document.querySelectorAll(".tools-btn")) b.setAttribute("aria-pressed", b.dataset.tool === tool ? "true" : "false");
+  document.getElementById("tuner").hidden = tool !== "tuner";
+  metroEls.root.hidden = tool !== "metro";
+  if (activeView === "tuner") switchView("tuner"); // status line and main button follow the tool
+}
+for (const b of document.querySelectorAll(".tools-btn")) b.addEventListener("click", () => showTool(b.dataset.tool));
+showTool(activeTool);
+renderMetroView();
 
 function songRow(prog, si, song, i) {
   const set = prog.sets[si];

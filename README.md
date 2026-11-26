@@ -20,6 +20,16 @@ same detection engine and frontend.
 - **Diatonic chords** for the detected key at four complexity tiers —
   Easy (I IV V) through Full (all 7 diatonic triads).
 - **Similar-scale ranking**, not just a single best guess.
+- **Tuner** (Tools tab): chromatic, or per instrument (guitar, drop D, bass,
+  ukulele, violin) with the nearest string highlighted; tap a string to tune
+  just that one. Adjustable A4 reference (415 to 466 Hz). Pitch is found in
+  Go (YIN, under 1 cent of error); the needle is smoothed and ignores
+  one-off glitches.
+- **Metronome** (Tools tab): 30 to 300 BPM with the tempo's name (Andante,
+  Allegro...), time signatures 2/4 to 12/8, 1 to 4 clicks per beat
+  (eighths, triplets, sixteenths), tap tempo and mute. Space starts and
+  stops it on a keyboard; the screen stays on while it plays. Its settings
+  are remembered, separate from the songs' tempos.
 - **Sets**: programs of set lists, each song with its own key, planned
   chords and a chord sheet that follows the key. Tap a chord to change it,
   tap (or use a Bluetooth page-turner pedal) to turn pages, and use Fit to

@@ -26,6 +26,7 @@
         </button>
         <button type="button" class="tab" role="tab" aria-selected="false" data-view="file" id="tab-file">File</button>
         <button type="button" class="tab" role="tab" aria-selected="false" data-view="sets" id="tab-sets">Sets</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-view="tuner" id="tab-tuner">Tools</button>
       </nav>
     </header>
 
@@ -36,6 +37,62 @@
       <section class="view" id="view-file" role="tabpanel" aria-labelledby="tab-file" hidden>
         <div class="results" id="file-results"></div>
         <input type="file" id="file-input" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden />
+      </section>
+      <section class="view" id="view-tuner" role="tabpanel" aria-labelledby="tab-tuner" hidden>
+        <div class="tools-switch" role="group" aria-label="Tool">
+          <button type="button" class="tools-btn" data-tool="tuner" aria-pressed="true">Tuner</button>
+          <button type="button" class="tools-btn" data-tool="metro" aria-pressed="false">Metronome</button>
+        </div>
+        <div class="metro" id="metro" hidden>
+          <div class="metro-dots" id="metro-dots"></div>
+          <div class="metro-bpm">
+            <button type="button" class="icon-btn tempo-step" id="metro-down" aria-label="Slower">−</button>
+            <div class="metro-readout">
+              <span id="metro-bpm">100</span><small>BPM</small>
+              <span class="metro-marking" id="metro-marking"></span>
+            </div>
+            <button type="button" class="icon-btn tempo-step" id="metro-up" aria-label="Faster">+</button>
+          </div>
+          <input type="range" class="tempo-range metro-range" id="metro-range" min="30" max="300" step="1" aria-label="Tempo in BPM" />
+          <div class="metro-group">
+            <span class="metro-label">Time signature</span>
+            <div class="tempo-sigs" id="metro-sigs" role="group" aria-label="Time signature"></div>
+          </div>
+          <div class="metro-group">
+            <span class="metro-label">Clicks per beat</span>
+            <div class="tempo-sigs" id="metro-subs" role="group" aria-label="Clicks per beat"></div>
+          </div>
+          <div class="metro-actions">
+            <button type="button" class="pill-btn tempo-tap" id="metro-tap">Tap tempo</button>
+            <button type="button" class="pill-btn tempo-mute-pill" id="metro-mute" aria-label="Mute metronome"></button>
+          </div>
+        </div>
+        <div class="tuner" id="tuner">
+          <div class="tuner-insts" id="tuner-insts" role="group" aria-label="Instrument"></div>
+          <div class="tuner-meter">
+            <svg class="tuner-gauge" viewBox="0 0 240 132" aria-hidden="true">
+              <path class="tuner-arc" d="M 22 120 A 98 98 0 0 1 218 120" />
+              <path class="tuner-zone" d="M 111.5 22.4 A 98 98 0 0 1 128.5 22.4" />
+              <g id="tuner-ticks"></g>
+              <g class="tuner-needle" id="tuner-needle">
+                <line x1="120" y1="120" x2="120" y2="30" />
+                <circle cx="120" cy="120" r="6" />
+              </g>
+            </svg>
+            <div class="tuner-readout">
+              <div class="tuner-note"><span id="tuner-note">–</span><sub id="tuner-oct"></sub></div>
+              <div class="tuner-cents" id="tuner-cents" aria-live="polite"></div>
+              <div class="tuner-freq" id="tuner-freq"></div>
+            </div>
+          </div>
+          <ol class="tuner-strings" id="tuner-strings" aria-label="Strings (tap one to tune just that string)"></ol>
+          <div class="tuner-ref">
+            <span>A4 =</span>
+            <button type="button" class="icon-btn" id="tuner-ref-down" aria-label="Lower reference pitch">−</button>
+            <b id="tuner-ref">440</b><span>Hz</span>
+            <button type="button" class="icon-btn" id="tuner-ref-up" aria-label="Raise reference pitch">+</button>
+          </div>
+        </div>
       </section>
       <section class="view" id="view-sets" role="tabpanel" aria-labelledby="tab-sets" hidden>
         <div class="sets">
@@ -206,6 +263,9 @@
           </svg>
           <svg class="ico ico-stop" viewBox="0 0 24 24" aria-hidden="true">
             <rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" />
+          </svg>
+          <svg class="ico ico-play" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8.5 5.5v13l10-6.5Z" fill="currentColor" />
           </svg>
           <svg class="ico ico-plus" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />

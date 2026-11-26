@@ -68,7 +68,13 @@ class MainActivity : ComponentActivity() {
     private val httpClient = OkHttpClient()
     private var webSocket: WebSocket? = null
     private var audioRecord: AudioRecord? = null
+    @Volatile private var recordThread: Thread? = null
     @Volatile private var capturing = false
+    // Bumped on every start: a recording thread from an earlier session
+    // (e.g. Live listening, just switched to the tuner) stops by itself.
+    @Volatile private var captureSession = 0
+    // "" = key/chord detection, "tuner" = pitch readings (sent to the server in the setup message).
+    private var captureMode = ""
 
     private enum class MicPermissionPurpose { STARTUP, START_CAPTURE }
     private var micPermissionPurpose = MicPermissionPurpose.STARTUP
@@ -78,7 +84,7 @@ class MainActivity : ComponentActivity() {
             when (micPermissionPurpose) {
                 MicPermissionPurpose.STARTUP -> loadApp()
                 MicPermissionPurpose.START_CAPTURE ->
-                    if (granted) startCapture() else notifyJsError("Microphone permission was denied.")
+                    if (granted) startCapture(captureMode) else notifyJsError("Microphone permission was denied.")
             }
         }
 
@@ -205,12 +211,19 @@ class MainActivity : ComponentActivity() {
     /** Exposed to the page as `window.AndroidAudio`. */
     private inner class JsBridge {
         @JavascriptInterface
-        fun startListening() {
+        fun startListening() = startWithMic("")
+
+        /** Same mic capture, but the server answers with tuner readings ({"mode":"tuner",...}). */
+        @JavascriptInterface
+        fun startTuner() = startWithMic("tuner")
+
+        private fun startWithMic(mode: String) {
             runOnUiThread {
+                captureMode = mode
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
                     == PackageManager.PERMISSION_GRANTED
                 ) {
-                    startCapture()
+                    startCapture(mode)
                 } else {
                     micPermissionPurpose = MicPermissionPurpose.START_CAPTURE
                     requestMicPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -292,35 +305,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startCapture() {
-        if (capturing) return
+    private fun startCapture(mode: String) {
+        if (capturing) stopCapture() // switching between Live and the tuner
         capturing = true
+        val session = ++captureSession
 
         val request = Request.Builder().url("ws://127.0.0.1:$serverPort/ws").build()
         webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
-                ws.send("""{"sampleRate":$captureSampleRate}""")
-                beginRecording(ws)
+                ws.send("""{"sampleRate":$captureSampleRate,"mode":"$mode"}""")
+                beginRecording(ws, session)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
-                notifyJsResult(text)
+                if (session == captureSession) notifyJsResult(text)
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 Log.e(TAG, "websocket failure", t)
+                if (session != captureSession) return
                 capturing = false
                 notifyJsError("Connection to analysis server failed: ${t.message}")
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                capturing = false
+                if (session == captureSession) capturing = false
             }
         })
     }
 
     @SuppressLint("MissingPermission") // capturing==true is only reached after RECORD_AUDIO is confirmed granted
-    private fun beginRecording(ws: WebSocket) {
+    private fun beginRecording(ws: WebSocket, session: Int) {
+        // Let the previous session's thread release the mic first (it stops within one chunk).
+        recordThread?.join(500)
         val minBuf = AudioRecord.getMinBufferSize(
             captureSampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
@@ -340,7 +357,7 @@ class MainActivity : ComponentActivity() {
         audioRecord = recorder
         recorder.startRecording()
 
-        Thread {
+        val thread = Thread {
             val chunkSamples = 2048
             val shortBuf = ShortArray(chunkSamples)
 
@@ -356,7 +373,7 @@ class MainActivity : ComponentActivity() {
             var envPeak = 0f
             var currentGain = 1f
 
-            while (capturing) {
+            while (capturing && session == captureSession) {
                 val read = recorder.read(shortBuf, 0, chunkSamples)
                 if (read <= 0) continue
 
@@ -423,7 +440,9 @@ class MainActivity : ComponentActivity() {
                 // already stopped
             }
             recorder.release()
-        }.start()
+        }
+        recordThread = thread
+        thread.start()
     }
 
     /**

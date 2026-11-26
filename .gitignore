@@ -8,7 +8,7 @@
 *.out
 
 # Self-signed dev TLS cert (regenerated automatically; contains a private key)
-/certs/
+certs/
 
 # Android / Gradle
 android/.gradle/

@@ -782,6 +782,14 @@ svg.fifths {
   display: none;
 }
 
+.main-btn.play .ico-mic {
+  display: none;
+}
+
+.main-btn.play .ico-play {
+  display: block;
+}
+
 .main-btn.save {
   background: linear-gradient(145deg, #5fe0bd, var(--minor) 60%);
   box-shadow: 0 10px 28px -8px rgba(46, 196, 160, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.25);
@@ -2765,4 +2773,385 @@ select:focus-visible {
 .sheet-foot > .pill-btn {
   padding-left: 10px;
   padding-right: 10px;
+}
+
+/* ---------- Tuner ---------- */
+
+.tuner {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 8px 0 12px;
+  overflow-y: auto;
+}
+
+.tuner-insts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tuner-meter {
+  position: relative;
+  width: min(100%, 420px);
+}
+
+.tuner-gauge {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tuner-arc {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.tuner-zone {
+  fill: none;
+  stroke: #2fbf71;
+  stroke-width: 7;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.tuner.in-tune .tuner-zone {
+  opacity: 1;
+}
+
+.tuner-tick {
+  stroke: var(--text-3);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.tuner-tick.center {
+  stroke: var(--text-2);
+  stroke-width: 2.2;
+}
+
+.tuner-scale {
+  fill: var(--text-3);
+  font-size: 9px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.tuner-needle {
+  transform-origin: 120px 120px;
+}
+
+.tuner-needle line {
+  stroke: var(--text-3);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.tuner-needle circle {
+  fill: var(--text-3);
+}
+
+.tuner.heard .tuner-needle line,
+.tuner.heard .tuner-needle circle {
+  stroke: #f5a524;
+  fill: #f5a524;
+}
+
+.tuner.in-tune .tuner-needle line,
+.tuner.in-tune .tuner-needle circle {
+  stroke: #2fbf71;
+  fill: #2fbf71;
+}
+
+.tuner-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.tuner-note {
+  font-size: 72px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text-3);
+  transition: color 0.15s;
+}
+
+.tuner-note sub {
+  font-size: 24px;
+  font-weight: 700;
+  margin-left: 2px;
+  color: var(--text-3);
+  vertical-align: baseline;
+}
+
+.tuner.heard .tuner-note {
+  color: var(--text);
+}
+
+.tuner.in-tune .tuner-note {
+  color: #2fbf71;
+}
+
+.tuner-cents {
+  min-height: 1.3em;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.tuner.flat .tuner-cents,
+.tuner.sharp .tuner-cents {
+  color: #f5a524;
+}
+
+.tuner.in-tune .tuner-cents {
+  color: #2fbf71;
+}
+
+.tuner-freq {
+  min-height: 1.2em;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tuner-strings {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tuner-strings[hidden] {
+  display: none;
+}
+
+.tuner-string {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  grid-auto-flow: column;
+  align-content: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.tuner-string sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-3);
+  vertical-align: baseline;
+  margin-top: 8px;
+}
+
+.tuner-string.active {
+  border-color: #f5a524;
+  color: #f5a524;
+}
+
+.tuner-string.active.in-tune {
+  border-color: #2fbf71;
+  color: #fff;
+  background: #2fbf71;
+}
+
+.tuner-string.active.in-tune sub {
+  color: #fff;
+}
+
+.tuner-string.locked {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.tuner-ref {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tuner-ref b {
+  color: var(--text-2);
+  font-size: 15px;
+  min-width: 2.2em;
+  text-align: center;
+}
+
+/* ---------- Tools tab: Tuner | Metronome switch, metronome ---------- */
+
+#view-tuner {
+  flex-direction: column;
+}
+
+.tools-switch {
+  align-self: center;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.tools-btn {
+  border: 0;
+  background: transparent;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.tools-btn[aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.metro {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 22px 0 12px;
+  overflow-y: auto;
+}
+
+.metro[hidden] {
+  display: none;
+}
+
+.metro-dots {
+  display: flex;
+  justify-content: center;
+  min-height: 30px;
+  align-items: center;
+}
+
+.metro-dots .beat-dots {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 9px;
+  max-width: 320px;
+}
+
+.metro-dots .beat-dot {
+  width: 16px;
+  height: 16px;
+  transition: background 50ms, transform 50ms, box-shadow 50ms;
+}
+
+.metro-dots .beat-dot.accent {
+  width: 22px;
+  height: 22px;
+}
+
+.metro-dots .beat-dot.lit {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 5px var(--accent-soft);
+}
+
+.metro-bpm {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.metro-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 130px;
+  line-height: 1;
+}
+
+.metro-readout > span:first-child {
+  font-size: 68px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.metro-readout small {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+}
+
+.metro-marking {
+  margin-top: 8px;
+  font-size: 13px;
+  font-style: italic;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.metro-range {
+  width: min(100%, 420px);
+}
+
+.metro-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 440px;
+}
+
+.metro-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.metro-actions {
+  display: flex;
+  gap: 10px;
+  width: min(100%, 320px);
+}
+
+.metro-actions .tempo-tap {
+  flex: 1;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.metro-actions .tempo-mute-pill {
+  flex: none;
+  width: 56px;
+  display: grid;
+  place-items: center;
+  padding: 0;
 }

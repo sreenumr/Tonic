@@ -352,3 +352,26 @@ track, reusing all the same theory/dsp code as the live path.
     reconnect after restart.
   - Not yet verified on the phone itself: the Android backup share sheet,
     print to PDF, picking an import file, and real phone<->PC sync.
+
+- 2026-11-26 (Tools tab: tuner and metronome; branch `feature/desktop`):
+  - **Tuner**: `internal/dsp/pitch.go` (YIN, threshold 0.15, 30-1500 Hz,
+    parabolic interpolation, under 1 cent on synthetic plucks at 44.1/48
+    kHz) and `internal/analysis/tuner.go` (rolling 4096-sample window). The
+    WebSocket setup message takes `mode: "tuner"`; the server then sends
+    `{mode, freq, clarity, level}` every 60ms. Android: `startTuner()` on
+    the JS bridge, with a capture session counter so a stale WebSocket or
+    record thread can't interfere with a new one.
+  - Tuner display smoothing (after on-device feedback that the needle
+    jumped): readings far from the shown note need 3 in a row to switch
+    note, median of 5 then a log-domain moving average, needle glides via
+    requestAnimationFrame, in-tune hysteresis (5 in / 7 out cents), text
+    updated at most every 250ms. Simulated jitter: needle SD 17.6 -> 2.4
+    cents.
+  - **Metronome**: the Tools tab's standalone metronome reuses the song
+    metronome engine as a stand-in song (`FREE_METRO`, stored in
+    `tonic.metronome`, never in a set), so only one click ever plays. Adds
+    1-4 clicks per beat, tempo names, Space to toggle, and a screen wake
+    lock while any metronome plays (not yet confirmed in the Android
+    WebView).
+  - The Tune tab became Tools (Tuner | Metronome switch) because a fifth
+    header tab doesn't fit at 360px.
