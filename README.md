@@ -41,6 +41,9 @@ same detection engine and frontend.
   with an accented downbeat. Only one click plays at a time, so starting
   another song's metronome stops the last one. Mute keeps the beat on screen
   without the sound.
+- **How it starts**: a one-line note at the top of each song card ("Capo 2, strum Em7
+  for 4 bars"), so you know what to play to bring the song in. It's also
+  printed in the PDF set list and songbook.
 - **Wide screens** (PC, tablet): chord sheets flow into columns with bigger
   text, so a whole song fits on one screen. The mouse wheel turns pages.
 - **Export**: a set list or a full songbook as a PDF, plus a JSON backup

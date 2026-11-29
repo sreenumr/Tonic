@@ -2136,7 +2136,32 @@ function songRow(prog, si, song, i) {
   renderSongChords(chordRow, song);
   li.appendChild(chordRow);
   li.appendChild(tempoControl(song));
+  li.prepend(introField(song)); // how the song starts: first thing on the card
   return li;
+}
+
+/** One-line note on how the song starts ("Capo 2, strum G for 2 bars"). Saved as song.intro. */
+function introField(song) {
+  const input = document.createElement("input");
+  input.className = "song-intro";
+  input.type = "text";
+  input.maxLength = 120;
+  input.value = song.intro || "";
+  input.placeholder = "How it starts, e.g. strum G for 2 bars";
+  input.setAttribute("aria-label", "How " + song.title + " starts");
+  input.autocomplete = "off";
+  input.enterKeyHint = "done";
+  input.addEventListener("change", () => {
+    const v = input.value.trim();
+    if (v === (song.intro || "")) return;
+    if (v) song.intro = v;
+    else delete song.intro;
+    saveSets();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") input.blur();
+  });
+  return input;
 }
 
 /**
@@ -3683,6 +3708,8 @@ function cleanImported(data) {
         delete clean.tempo;
         if (song.tempo && Number.isFinite(song.tempo.bpm)) clean.tempo = { bpm: clampBpm(song.tempo.bpm), sig: TEMPO_SIGS.includes(song.tempo.sig) ? song.tempo.sig : "4/4" };
         if (Array.isArray(song.plan)) clean.plan = song.plan.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+        delete clean.intro;
+        if (typeof song.intro === "string" && song.intro.trim()) clean.intro = song.intro.trim().slice(0, 120);
         delete clean.sheet;
         if (song.sheet) {
           const sk = validKey(song.sheet.key);
@@ -3823,6 +3850,7 @@ function buildSetList(prog, into) {
       li.append(el("span", "pd-n", String(i + 1)), el("span", "pd-title", song.title), el("span", "pd-key", keyName(song.key)));
       const tempo = songTempo(song);
       if (tempo) li.appendChild(el("span", "pd-tempo", tempo.bpm + " BPM · " + tempo.sig));
+      if (song.intro) li.appendChild(el("span", "pd-intro", "Starts: " + song.intro));
       const chords = songChordList(song);
       if (chords.length) li.appendChild(el("span", "pd-chords", chords.join("  ·  ")));
       ol.appendChild(li);
@@ -3843,6 +3871,7 @@ function buildSongbook(prog, into) {
       const tempo = songTempo(song);
       meta.append(el("b", "", keyName(song.key)), document.createTextNode((tempo ? " · " + tempo.bpm + " BPM " + tempo.sig : "") + " · " + set.name + " · #" + (i + 1)));
       head.append(el("h2", "", song.title), meta);
+      if (song.intro) head.appendChild(el("div", "pd-song-meta", "Starts: " + song.intro));
       const body = el("div", "pd-sheet");
       buildSheet(body, song, false);
       art.append(head, body);

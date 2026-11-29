@@ -2450,6 +2450,31 @@ select:focus-visible {
   margin-top: 8px;
 }
 
+/* "How it starts" note: reads as plain text until tapped. */
+.song-intro {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+}
+
+.song-intro::placeholder {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.song-intro:focus {
+  outline: none;
+  border-color: var(--accent);
+  color: var(--text);
+}
+
 .tempo-add {
   border: 1px dashed var(--line-strong);
   background: transparent;
@@ -2700,6 +2725,13 @@ select:focus-visible {
   font-size: 12.5px;
   font-weight: 650;
   cursor: pointer;
+}
+
+.pd-intro {
+  grid-column: 2 / 4;
+  font-size: 9.5pt;
+  font-style: italic;
+  color: #555;
 }
 
 .pd-tempo {
