@@ -1,0 +1,1036 @@
+// Learn tab: short music-theory lessons with a piano or guitar diagram you
+// can tap and hear. Everything here is worked out in the browser (no
+// server calls), so it works offline.
+//
+// Note names can be Western (C D E) or Indian sargam (Sa Re Ga). Sargam is
+// relative: Sa is the key's root. Komal (flat) Re/Ga/Dha/Ni are underlined
+// and tivra (sharp) Ma is written Ma′.
+
+const STORAGE = "tonic.learn"; // { names, inst, done: [lessonId] }
+
+const SHARPS = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const FLATS = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
+// Semitones above Sa -> swara. k = komal (flat), t = tivra (sharp).
+const SARGAM = [
+  { t: "Sa" },
+  { t: "Re", k: true },
+  { t: "Re" },
+  { t: "Ga", k: true },
+  { t: "Ga" },
+  { t: "Ma" },
+  { t: "Ma", tv: true },
+  { t: "Pa" },
+  { t: "Dha", k: true },
+  { t: "Dha" },
+  { t: "Ni", k: true },
+  { t: "Ni" },
+];
+const FLAT_MAJOR_KEYS = new Set([5, 10, 3, 8, 1]); // F, B♭, E♭, A♭, D♭ are written with flats
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+const MINOR = [0, 2, 3, 5, 7, 8, 10];
+// Scales in the Scales lesson. Adding one is just another entry here.
+const SCALES = [
+  {
+    id: "major",
+    name: "Major",
+    label: "major scale",
+    ivs: MAJOR,
+    minor: false,
+    head: "Whole, whole, half, whole, whole, whole, half",
+    pattern: "W W H W W W H",
+    about: "Start on any note and take these steps. The eight notes you land on (the last is the first again, an octave up) are that note's <b>major scale</b>. It sounds bright and settled.",
+    western: "From C it's all the white keys. From any other note some sharps or flats are needed to keep the pattern.",
+    indian: "In sargam these are the seven <b>shuddha</b> (natural) swaras, Sa Re Ga Ma Pa Dha Ni: the notes of <b>Bilawal thaat</b>.",
+  },
+  {
+    id: "minor",
+    name: "Minor",
+    label: "minor scale",
+    ivs: MINOR,
+    minor: true,
+    head: "Whole, half, whole, whole, half, whole, whole",
+    pattern: "W H W W H W W",
+    about: "The <b>natural minor scale</b> uses this pattern. Compared with the major scale from the same note, its 3rd, 6th and 7th are a half step lower, which gives it its darker, sadder sound.",
+    western: "From A it's all the white keys: A minor shares its notes with C major (see the next lesson).",
+    indian: "In sargam that's komal Ga, komal Dha and komal Ni: the notes of <b>Asavari thaat</b>.",
+  },
+  {
+    id: "majpent",
+    name: "Major pentatonic",
+    label: "major pentatonic",
+    ivs: [0, 2, 4, 7, 9],
+    minor: false,
+    head: "Five notes: the major scale without its 4th and 7th",
+    pattern: "W W 1½ W 1½",
+    about: "Take the major scale and leave out the 4th and 7th, the two notes a half step from their neighbours. What's left has <b>no half steps</b> at all, so almost any order of its notes sounds good. It's all over folk, country and pop melodies.",
+    western: "From F♯ it's exactly the five black keys on a piano. From C it's C D E G A.",
+    indian: "In sargam that's Sa Re Ga Pa Dha: the notes of <b>Raag Bhupali</b> (Bhoop).",
+    use: "Over a song in this major key, these five notes are the safest ones to improvise a tune or a solo with.",
+  },
+  {
+    id: "minpent",
+    name: "Minor pentatonic",
+    label: "minor pentatonic",
+    ivs: [0, 3, 5, 7, 10],
+    minor: true,
+    head: "Five notes: the minor scale without its 2nd and 6th",
+    pattern: "1½ W W 1½ W",
+    about: "Take the natural minor scale and leave out the 2nd and 6th. The five notes left are the go-to scale for <b>blues and rock</b> solos, and on guitar its box shape is often the first scale people learn.",
+    western: "A minor pentatonic (A C D E G) has the same notes as C major pentatonic, just starting from A: relative keys again.",
+    indian: "In sargam that's Sa, komal Ga, Ma, Pa, komal Ni: the notes of <b>Raag Dhani</b>.",
+    use: "Over a song in this minor key (and over a lot of blues in the major key with the same root), these notes are the classic choice for a solo.",
+  },
+];
+const GUITAR = [64, 59, 55, 50, 45, 40]; // high E on top, as on a chord chart
+const FRETS = 12;
+
+const mod12 = (n) => ((n % 12) + 12) % 12;
+
+// ---------- Settings ----------
+
+const S = (() => {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(STORAGE)) || {};
+  } catch (e) {
+    /* ignore */
+  }
+  return {
+    names: saved.names === "indian" ? "indian" : "western",
+    inst: saved.inst === "guitar" ? "guitar" : "piano",
+    done: Array.isArray(saved.done) ? saved.done.filter((d) => typeof d === "string") : [],
+  };
+})();
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE, JSON.stringify(S));
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+// ---------- Names ----------
+
+function flatsFor(root, minor) {
+  return FLAT_MAJOR_KEYS.has(minor ? mod12(root + 3) : root);
+}
+
+/** A pitch's letter name, spelled for the key (B♭ in F major, A♯ in B major). */
+function letter(pc, ctx = {}) {
+  return (flatsFor(ctx.root || 0, ctx.minor) ? FLATS : SHARPS)[mod12(pc)];
+}
+
+/** A key's own name, the way it's usually written (B♭ major, F♯ minor). */
+function keyName(root, minor) {
+  return (flatsFor(root, minor) ? FLATS : SHARPS)[root] + (minor ? " minor" : " major");
+}
+
+/** { t, k, tv } label for a pitch in the current naming. */
+function label(pc, ctx = {}) {
+  if (S.names === "indian") return SARGAM[mod12(pc - (ctx.root || 0))];
+  return { t: letter(pc, ctx) };
+}
+
+function labelHTML(pc, ctx) {
+  const l = label(pc, ctx);
+  const span = document.createElement("span");
+  span.className = "sg" + (l.k ? " komal" : "");
+  span.textContent = l.t + (l.tv ? "′" : "");
+  return span.outerHTML;
+}
+
+function namesList(pcs, ctx) {
+  return pcs.map((pc) => labelHTML(pc, ctx)).join(" ");
+}
+
+// ---------- Sound ----------
+
+const audio = { ctx: null, out: null, ks: new Map() };
+
+function ac() {
+  if (!audio.ctx) {
+    audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = audio.ctx.createDynamicsCompressor();
+    audio.out = audio.ctx.createGain();
+    audio.out.gain.value = 0.55;
+    audio.out.connect(comp).connect(audio.ctx.destination);
+  }
+  if (audio.ctx.state === "suspended") audio.ctx.resume();
+  return audio.ctx;
+}
+
+const freqOf = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+
+/** A plucked string (Karplus-Strong), rendered once per note and reused. */
+function pluckBuffer(midi) {
+  if (audio.ks.has(midi)) return audio.ks.get(midi);
+  const ctx = audio.ctx;
+  const sr = ctx.sampleRate;
+  const n = Math.floor(sr * 2);
+  const buf = ctx.createBuffer(1, n, sr);
+  const d = buf.getChannelData(0);
+  const p = Math.max(2, Math.round(sr / freqOf(midi)));
+  const line = new Float32Array(p);
+  for (let i = 0; i < p; i++) line[i] = Math.random() * 2 - 1;
+  let idx = 0;
+  for (let i = 0; i < n; i++) {
+    const next = (idx + 1) % p;
+    const v = line[idx];
+    line[idx] = 0.497 * (v + line[next]);
+    d[i] = v * 0.6;
+    idx = next;
+  }
+  audio.ks.set(midi, buf);
+  return buf;
+}
+
+function playNote(midi, when = 0, pos = null) {
+  const ctx = ac();
+  const t = ctx.currentTime + 0.02 + when;
+  if (S.inst === "guitar") {
+    const src = ctx.createBufferSource();
+    src.buffer = pluckBuffer(midi);
+    src.connect(audio.out);
+    src.start(t);
+  } else {
+    // A soft electric-piano tone: a few harmonics with a quick decay.
+    const g = ctx.createGain();
+    const dur = midi > 72 ? 1.1 : 1.6;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.connect(audio.out);
+    [1, 0.45, 0.2, 0.08].forEach((amp, h) => {
+      const o = ctx.createOscillator();
+      const og = ctx.createGain();
+      o.frequency.value = freqOf(midi) * (h + 1);
+      og.gain.value = amp;
+      o.connect(og).connect(g);
+      o.start(t);
+      o.stop(t + dur);
+    });
+  }
+  setTimeout(() => flash(midi, pos), Math.max(0, when * 1000));
+}
+
+function playSeq(midis, gap = 0.32) {
+  midis.forEach((m, i) => playNote(m, i * gap));
+}
+
+function playChord(midis, strum = 0.035) {
+  midis.forEach((m, i) => playNote(m, i * strum));
+}
+
+/** Lights the diagram's matching keys/frets (or one exact fret) for a moment. */
+function flash(midi, pos) {
+  const sel = pos ? '.learn [data-pos="' + pos + '"]' : '.learn [data-midi="' + midi + '"]';
+  for (const el of document.querySelectorAll(sel)) {
+    el.classList.remove("hit");
+    void el.getBoundingClientRect();
+    el.classList.add("hit");
+    setTimeout(() => el.classList.remove("hit"), 320);
+  }
+}
+
+// ---------- Diagrams ----------
+
+const SVG = "http://www.w3.org/2000/svg";
+function svgEl(name, attrs, parent) {
+  const e = document.createElementNS(SVG, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function markLabel(g, l, x, y, size) {
+  const t = svgEl("text", { x, y: y + size * 0.36, class: "mk-t" + (l.k ? " komal" : ""), "font-size": size }, g);
+  t.textContent = l.t + (l.tv ? "′" : "");
+}
+
+/**
+ * The instrument diagram. opts.marks(midi, pc) returns null or
+ * { kind: "root" | "on", label }; opts.ctx is the key for naming.
+ */
+function diagram(opts) {
+  const wrap = document.createElement("div");
+  wrap.className = "learn-diagram " + S.inst;
+  wrap.appendChild(S.inst === "guitar" ? fretboard(opts) : keyboard(opts));
+  return wrap;
+}
+
+function keyboard({ marks, ctx, startMidi = 48 }) {
+  const W = 20;
+  const H = 96;
+  const whites = [0, 2, 4, 5, 7, 9, 11];
+  const count = 15; // two octaves and the top C
+  const svg = svgEl("svg", { viewBox: `0 0 ${count * W + 2} ${H + 2}`, class: "kb", role: "img", "aria-label": "Piano keyboard" });
+  const blacks = svgEl("g", {});
+  for (let i = 0; i < count; i++) {
+    const midi = startMidi + 12 * Math.floor(i / 7) + whites[i % 7];
+    const g = svgEl("g", { class: "key white", "data-midi": midi }, svg);
+    svgEl("rect", { x: 1 + i * W, y: 1, width: W, height: H, rx: 3 }, g);
+    const m = marks(midi, mod12(midi));
+    if (m) {
+      g.classList.add(m.kind);
+      svgEl("circle", { cx: 1 + i * W + W / 2, cy: H - 13, r: 8.4, class: "mk" }, g);
+      markLabel(g, m.label || label(midi, ctx), 1 + i * W + W / 2, H - 13, m.label && m.label.t.length > 2 ? 6 : 7);
+    }
+    g.addEventListener("pointerdown", () => playNote(midi));
+    if ([0, 2, 5, 7, 9].includes(whites[i % 7]) && i < count - 1) {
+      const bm = midi + 1;
+      const bg = svgEl("g", { class: "key black", "data-midi": bm }, blacks);
+      const x = 1 + (i + 1) * W - 6.5;
+      svgEl("rect", { x, y: 1, width: 13, height: 58, rx: 2 }, bg);
+      const bmk = marks(bm, mod12(bm));
+      if (bmk) {
+        bg.classList.add(bmk.kind);
+        svgEl("circle", { cx: x + 6.5, cy: 47, r: 6.4, class: "mk" }, bg);
+        markLabel(bg, bmk.label || label(bm, ctx), x + 6.5, 47, 5.2);
+      }
+      bg.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        playNote(bm);
+      });
+    }
+  }
+  svg.appendChild(blacks);
+  return svg;
+}
+
+function fretboard({ marks, ctx }) {
+  const nutX = 22;
+  const fw = 26;
+  const top = 12;
+  const gap = 19;
+  const width = nutX + FRETS * fw + 4;
+  const height = top + gap * 5 + 22;
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, class: "fb", role: "img", "aria-label": "Guitar fretboard" });
+  for (const f of [3, 5, 7, 9]) svgEl("circle", { cx: nutX + (f - 0.5) * fw, cy: top + gap * 2.5, r: 3.2, class: "inlay" }, svg);
+  svgEl("circle", { cx: nutX + 11.5 * fw, cy: top + gap * 1.5, r: 3.2, class: "inlay" }, svg);
+  svgEl("circle", { cx: nutX + 11.5 * fw, cy: top + gap * 3.5, r: 3.2, class: "inlay" }, svg);
+  svgEl("rect", { x: nutX - 3, y: top - 1, width: 3.5, height: gap * 5 + 2, class: "nut" }, svg);
+  for (let f = 1; f <= FRETS; f++) {
+    svgEl("line", { x1: nutX + f * fw, y1: top, x2: nutX + f * fw, y2: top + gap * 5, class: "fret" }, svg);
+    if ([3, 5, 7, 9, 12].includes(f)) {
+      const t = svgEl("text", { x: nutX + (f - 0.5) * fw, y: height - 3, class: "fret-n" }, svg);
+      t.textContent = f;
+    }
+  }
+  GUITAR.forEach((open, s) => {
+    svgEl("line", { x1: nutX, y1: top + s * gap, x2: nutX + FRETS * fw, y2: top + s * gap, class: "string", "stroke-width": 0.7 + s * 0.28 }, svg);
+  });
+  GUITAR.forEach((open, s) => {
+    for (let f = 0; f <= FRETS; f++) {
+      const midi = open + f;
+      const cx = f === 0 ? nutX - 11 : nutX + (f - 0.5) * fw;
+      const cy = top + s * gap;
+      const g = svgEl("g", { class: "pos", "data-midi": midi, "data-pos": s + "-" + f }, svg);
+      svgEl("rect", { x: cx - fw / 2, y: cy - gap / 2, width: fw, height: gap, class: "hitbox" }, g);
+      const m = marks(midi, mod12(midi));
+      if (m) {
+        g.classList.add(m.kind);
+        svgEl("circle", { cx, cy, r: 8.6, class: "mk" }, g);
+        const l = m.label || label(midi, ctx);
+        markLabel(g, l, cx, cy, l.t.length > 2 ? 6.4 : 7.6);
+      }
+      g.addEventListener("pointerdown", () => playNote(midi));
+    }
+  });
+  return svg;
+}
+
+// ---------- Small UI helpers ----------
+
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+
+function chips(options, value, onPick, cls = "") {
+  const row = el("div", "learn-chips " + cls);
+  for (const o of options) {
+    const b = el("button", "pill-btn small");
+    b.type = "button";
+    b.innerHTML = o.html || "";
+    if (!o.html) b.textContent = o.label;
+    b.setAttribute("aria-pressed", o.value === value ? "true" : "false");
+    b.addEventListener("click", () => onPick(o.value));
+    row.appendChild(b);
+  }
+  return row;
+}
+
+/** Root picker: "Key" in Western names, "Sa =" in sargam. */
+function rootPicker(st, rerender, minor) {
+  const box = el("div", "learn-pick");
+  box.appendChild(el("span", "learn-pick-label", S.names === "indian" ? "Sa =" : "Key"));
+  box.appendChild(
+    chips(
+      SHARPS.map((_, pc) => ({ value: pc, label: (flatsFor(pc, minor) ? FLATS : SHARPS)[pc] })),
+      st.root,
+      (v) => {
+        st.root = v;
+        rerender();
+      },
+      "roots"
+    )
+  );
+  return box;
+}
+
+// Play buttons are greyed out while anything is playing (fn returns how
+// many seconds it plays for), so taps don't pile sounds on top of each other.
+let busyUntil = 0;
+function syncBusy() {
+  const busy = performance.now() < busyUntil;
+  for (const b of document.querySelectorAll(".learn-play")) b.disabled = busy;
+}
+
+function playBtn(text, fn) {
+  const b = el("button", "pill-btn learn-play");
+  b.type = "button";
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5Z" fill="currentColor"/></svg>';
+  b.appendChild(document.createTextNode(text));
+  b.disabled = performance.now() < busyUntil;
+  b.addEventListener("click", () => {
+    if (performance.now() < busyUntil) return;
+    const secs = fn() || 1;
+    busyUntil = performance.now() + secs * 1000;
+    syncBusy();
+    setTimeout(syncBusy, secs * 1000 + 30);
+  });
+  return b;
+}
+
+const indian = () => S.names === "indian";
+
+/** Midi of a pitch class near the middle of the instrument (for playback). */
+function baseMidi(root) {
+  return 48 + mod12(root);
+}
+
+// ---------- Lessons ----------
+//
+// Each lesson draws into a box; st keeps its widget state while the lesson
+// is open (so switching names or instrument redraws without resetting it).
+
+const INTERVALS = [
+  [0, "Unison", "1"],
+  [1, "Minor 2nd", "♭2"],
+  [2, "Major 2nd", "2"],
+  [3, "Minor 3rd", "♭3"],
+  [4, "Major 3rd", "3"],
+  [5, "Perfect 4th", "4"],
+  [6, "Tritone", "♭5"],
+  [7, "Perfect 5th", "5"],
+  [8, "Minor 6th", "♭6"],
+  [9, "Major 6th", "6"],
+  [10, "Minor 7th", "♭7"],
+  [11, "Major 7th", "7"],
+  [12, "Octave", "8"],
+];
+
+const CHORD_TYPES = [
+  { id: "maj", name: "Major", sym: "", iv: [0, 4, 7], deg: ["1", "3", "5"] },
+  { id: "min", name: "Minor", sym: "m", iv: [0, 3, 7], deg: ["1", "♭3", "5"] },
+  { id: "dim", name: "Diminished", sym: "°", iv: [0, 3, 6], deg: ["1", "♭3", "♭5"] },
+  { id: "7", name: "7th", sym: "7", iv: [0, 4, 7, 10], deg: ["1", "3", "5", "♭7"] },
+  { id: "maj7", name: "Major 7th", sym: "maj7", iv: [0, 4, 7, 11], deg: ["1", "3", "5", "7"] },
+  { id: "m7", name: "Minor 7th", sym: "m7", iv: [0, 3, 7, 10], deg: ["1", "♭3", "5", "♭7"] },
+];
+
+function scalePcs(root, minor) {
+  return (minor ? MINOR : MAJOR).map((iv) => mod12(root + iv));
+}
+
+/** The triad on each degree of a major (or natural minor) scale. */
+function diatonic(root, minor) {
+  const sc = scalePcs(root, minor);
+  return sc.map((pc, i) => {
+    const third = mod12(sc[(i + 2) % 7] - pc);
+    const fifth = mod12(sc[(i + 4) % 7] - pc);
+    const q = third === 4 ? "maj" : fifth === 6 ? "dim" : "min";
+    const roman = ["I", "II", "III", "IV", "V", "VI", "VII"][i];
+    return {
+      pc,
+      q,
+      pcs: [pc, sc[(i + 2) % 7], sc[(i + 4) % 7]],
+      roman: q === "maj" ? roman : roman.toLowerCase() + (q === "dim" ? "°" : ""),
+    };
+  });
+}
+
+function chordName(pc, q, ctx) {
+  return letter(pc, ctx) + (q === "maj" ? "" : q === "min" ? "m" : q === "dim" ? "°" : q);
+}
+
+/** Midis for a chord in close position from a root near the middle. */
+function chordMidis(rootPc, intervals) {
+  const r = baseMidi(rootPc);
+  return intervals.map((iv) => r + iv);
+}
+
+const LESSONS = [
+  {
+    id: "notes",
+    title: "Notes",
+    blurb: "The 12 notes, sharps and flats, octaves",
+    render(box, st, redraw) {
+      if (st.root === undefined) st.root = 0;
+      const ctx = { root: st.root };
+      box.append(
+        el("h3", "", "Twelve notes, then they repeat"),
+        el(
+          "p",
+          "",
+          indian()
+            ? "Indian music names the seven main notes <b>Sa Re Ga Ma Pa Dha Ni</b>. Sa is the home note and can be any pitch you choose: here it is " +
+                letter(st.root) +
+                ". Re, Ga, Dha and Ni each have a lower, <b>komal</b> form (underlined: " +
+                labelHTML(st.root + 1, ctx) +
+                ") and Ma has a higher, <b>tivra</b> form (Ma′). That makes 12 notes."
+            : "Western music names seven notes after letters, <b>A B C D E F G</b>, the white keys on a piano. The five black keys in between are <b>sharps (♯)</b> or <b>flats (♭)</b>: C♯ and D♭ are the same note, just named from either side. That makes 12 notes."
+        ),
+        rootPickerIf(st, redraw),
+        diagram({ ctx, marks: (m, pc) => ({ kind: indian() && pc === st.root ? "root" : "on" }) }),
+        el("p", "learn-hint", "Tap any " + (S.inst === "guitar" ? "fret" : "key") + " to hear it."),
+        el("h3", "", "Octaves"),
+        el(
+          "p",
+          "",
+          "After the 12th note the names start again, one <b>octave</b> higher: the same note, twice the pitch. " +
+            (S.inst === "guitar"
+              ? "On a guitar, the 12th fret is the open string one octave up. That's why the fretboard repeats there."
+              : "On a piano, the pattern of 2 and 3 black keys repeats every octave.")
+        ),
+        playBtn(indian() ? " Sa to upper Sa" : " " + letter(st.root) + " to the next " + letter(st.root), () =>
+          (playSeq([baseMidi(st.root), baseMidi(st.root) + 12], 0.5), 1.6)
+        )
+      );
+    },
+  },
+  {
+    id: "intervals",
+    title: "Steps and intervals",
+    blurb: "Half and whole steps, and how far apart two notes are",
+    render(box, st, redraw) {
+      if (st.root === undefined) st.root = 0;
+      if (st.iv === undefined) st.iv = 7;
+      const ctx = { root: st.root };
+      const target = mod12(st.root + st.iv);
+      const [semis, name, num] = INTERVALS.find((x) => x[0] === st.iv);
+      box.append(
+        el("h3", "", "Half steps and whole steps"),
+        el(
+          "p",
+          "",
+          "A <b>half step</b> (semitone) is the smallest move: the very next " +
+            (S.inst === "guitar" ? "fret" : "key, black or white") +
+            ". A <b>whole step</b> is two half steps. Every scale and chord is built from these."
+        ),
+        el("h3", "", "Intervals"),
+        el(
+          "p",
+          "",
+          "An <b>interval</b> is the distance between two notes, counted in half steps. Each one has a name and its own sound. Pick one:"
+        ),
+        chips(
+          INTERVALS.map(([s, n]) => ({ value: s, label: s + " · " + n })),
+          st.iv,
+          (v) => {
+            st.iv = v;
+            redraw();
+          },
+          "intervals"
+        ),
+        el(
+          "p",
+          "learn-callout",
+          "<b>" +
+            name +
+            "</b>: " +
+            semis +
+            " half step" +
+            (semis === 1 ? "" : "s") +
+            ", from " +
+            labelHTML(st.root, ctx) +
+            " to " +
+            labelHTML(target, ctx) +
+            (indian() ? "" : " (scale degree " + num + ")") +
+            "."
+        ),
+        rootPicker(st, redraw),
+        diagram({
+          ctx,
+          marks: (m, pc) => {
+            const r = baseMidi(st.root);
+            if (S.inst === "piano") return m === r ? { kind: "root" } : m === r + st.iv ? { kind: "on" } : null;
+            return pc === st.root ? { kind: "root" } : pc === target ? { kind: "on" } : null;
+          },
+        }),
+        playBtn(" Hear it", () => {
+          // One after the other, then together.
+          const r = baseMidi(st.root);
+          playNote(r);
+          playNote(r + st.iv, 0.55);
+          playNote(r, 1.25);
+          playNote(r + st.iv, 1.25);
+          return 2.6;
+        }),
+        el(
+          "p",
+          "",
+          "Two to know first: the <b>major 3rd</b> (4 half steps) and <b>minor 3rd</b> (3) decide whether a chord sounds happy or sad, and the <b>perfect 5th</b> (7" +
+            (indian() ? ", Sa to Pa" : "") +
+            ") is the strongest, most stable partner of a note."
+        )
+      );
+    },
+  },
+  {
+    id: "major", // kept as the id so earlier progress still counts
+    title: "Scales",
+    blurb: "Major, minor and pentatonic: step patterns that work from any note",
+    render(box, st, redraw) {
+      if (st.root === undefined) st.root = 0;
+      if (st.scale === undefined) st.scale = "major";
+      const sc = SCALES.find((x) => x.id === st.scale);
+      const ctx = { root: st.root, minor: sc.minor };
+      const pcs = sc.ivs.map((iv) => mod12(st.root + iv));
+      const steps = sc.ivs.map((iv, i) => (i < sc.ivs.length - 1 ? sc.ivs[i + 1] : 12) - iv);
+      box.append(
+        chips(
+          SCALES.map((x) => ({ value: x.id, label: x.name })),
+          st.scale,
+          (v) => {
+            st.scale = v;
+            redraw();
+          },
+          "scale-types"
+        ),
+        el("h3", "", sc.head),
+        el("p", "", sc.about.replace("these steps", "these steps: <b>" + sc.pattern + "</b>")),
+        stepStrip(pcs, steps, ctx),
+        el("p", "", indian() ? sc.indian : sc.western),
+        rootPicker(st, redraw, sc.minor),
+        diagram({ ctx, marks: scaleMarks(st.root, pcs) }),
+        playBtn(" Play " + letter(st.root, ctx) + " " + sc.label, () => playScale(st.root, sc.ivs)),
+        el(
+          "p",
+          "learn-hint",
+          S.inst === "guitar"
+            ? "On guitar it plays every note of one hand position, from the low E string up to the high E and back, each fret lighting up as it sounds."
+            : ""
+        ),
+        el("h3", "", sc.use ? "When to use it" : "What \"in a key\" means"),
+        el(
+          "p",
+          "",
+          sc.use ||
+            "A song <b>in " +
+              keyName(st.root, sc.minor) +
+              "</b> mostly uses the notes of this scale, and feels at rest on " +
+              labelHTML(st.root, ctx) +
+              ". That's what Tonic's Live view is listening for when it finds the key."
+        )
+      );
+    },
+  },
+  {
+    id: "minor",
+    title: "Relative keys",
+    blurb: "Why C major and A minor share every note",
+    render(box, st, redraw) {
+      if (st.root === undefined) st.root = 9;
+      const ctx = { root: st.root, minor: true };
+      const pcs = scalePcs(st.root, true);
+      const rel = mod12(st.root + 3);
+      box.append(
+        el("h3", "", "Same notes, different home"),
+        el(
+          "p",
+          "",
+          "Count up a minor 3rd from a minor key's root and you reach its <b>relative major</b>: " +
+            keyName(st.root, true) +
+            " and <b>" +
+            keyName(rel, false) +
+            "</b> use exactly the same notes. Only the home note differs. Pick a minor key:"
+        ),
+        rootPicker(st, redraw, true),
+        stepStrip(pcs, [2, 1, 2, 2, 1, 2, 2], ctx),
+        diagram({ ctx, marks: scaleMarks(st.root, pcs) }),
+        playBtn(" Play " + keyName(st.root, true), () => playScale(st.root, MINOR)),
+        el(
+          "p",
+          "learn-callout",
+          "This is why Live can hesitate between, say, C major and A minor: the notes are identical. The chord the song keeps coming back to decides it, which is why the key settles after a few chords."
+        ),
+        playBtn(" Play " + keyName(rel, false), () => playScale(rel, MAJOR))
+      );
+    },
+  },
+  {
+    id: "chords",
+    title: "Building chords",
+    blurb: "Major, minor and diminished triads, and 7th chords",
+    render(box, st, redraw) {
+      if (st.root === undefined) st.root = 0;
+      if (st.type === undefined) st.type = "maj";
+      const type = CHORD_TYPES.find((c) => c.id === st.type);
+      const ctx = { root: st.root, minor: type.id === "min" || type.id === "m7" };
+      const pcs = type.iv.map((iv) => mod12(st.root + iv));
+      const midis = chordMidis(st.root, type.iv);
+      box.append(
+        el("h3", "", "Three notes, stacked in 3rds"),
+        el(
+          "p",
+          "",
+          "A <b>chord</b> is several notes played together. The basic one, a <b>triad</b>, takes a root, the note a 3rd above it, and the note a 3rd above that (the 5th)."
+        ),
+        el(
+          "ul",
+          "learn-list",
+          "<li><b>Major</b>: root, up 4, up 3 (1 3 5)" +
+            (indian() ? ": Sa Ga Pa" : "") +
+            ". Bright.</li><li><b>Minor</b>: root, up 3, up 4 (1 ♭3 5)" +
+            (indian() ? ": Sa <span class='sg komal'>Ga</span> Pa" : "") +
+            ". Darker.</li><li><b>Diminished</b>: root, up 3, up 3 (1 ♭3 ♭5). Tense.</li><li><b>7th chords</b> add a fourth note on top: G7 is G B D F.</li>"
+        ),
+        chips(
+          CHORD_TYPES.map((c) => ({ value: c.id, label: c.name })),
+          st.type,
+          (v) => {
+            st.type = v;
+            redraw();
+          }
+        ),
+        rootPicker(st, redraw),
+        el(
+          "p",
+          "learn-callout chord-callout",
+          "<span class='learn-chord'>" +
+            letter(st.root, ctx) +
+            type.sym +
+            "</span> " +
+            pcs.map((pc, i) => labelHTML(pc, ctx) + "<small>" + type.deg[i] + "</small>").join(" ")
+        ),
+        diagram({
+          ctx,
+          marks: (m, pc) => {
+            if (S.inst === "piano") return midis.includes(m) ? { kind: m === midis[0] ? "root" : "on" } : null;
+            return pcs.includes(pc) ? { kind: pc === st.root ? "root" : "on" } : null;
+          },
+        }),
+        playBtn(" Hear the chord", () => {
+          // Strummed, then one note at a time.
+          playChord(midis);
+          midis.forEach((m, i) => playNote(m, 1.3 + i * 0.3));
+          return 1.3 + midis.length * 0.3 + 0.8;
+        }),
+        el(
+          "p",
+          "",
+          S.inst === "guitar"
+            ? "On a guitar, every chord shape is just these notes picked from different strings, often with some doubled."
+            : "On a piano, the notes can be spread out or doubled in any octave and it's still the same chord."
+        )
+      );
+    },
+  },
+  {
+    id: "diatonic",
+    title: "Chords in a key",
+    blurb: "I, IV, V and friends: why some chords go together",
+    render(box, st, redraw) {
+      if (st.root === undefined) st.root = 7;
+      if (st.pick === undefined) st.pick = 0;
+      const ctx = { root: st.root };
+      const chords = diatonic(st.root, false);
+      const pick = chords[st.pick];
+      const playDeg = (i) => {
+        const c = chords[i];
+        const r = baseMidi(c.pc);
+        playChord(c.pcs.map((pc) => r + mod12(pc - c.pc)));
+      };
+      box.append(
+        el("h3", "", "A chord on every note of the scale"),
+        el(
+          "p",
+          "",
+          "Build a triad on each note of a major scale, using only notes from that scale. You always get the same pattern: <b>major, minor, minor, major, major, minor, diminished</b>."
+        ),
+        el(
+          "p",
+          "",
+          "Musicians number them with <b>Roman numerals</b>: capitals for major, lower case for minor. Tap one:"
+        ),
+        rootPicker(st, redraw)
+      );
+      const row = el("div", "learn-degrees");
+      chords.forEach((c, i) => {
+        const b = el("button", "learn-degree q-" + c.q + (i === st.pick ? " on" : ""));
+        b.type = "button";
+        b.innerHTML = "<span>" + c.roman + "</span><b>" + chordName(c.pc, c.q, ctx) + "</b>";
+        b.addEventListener("click", () => {
+          st.pick = i;
+          redraw();
+          playDeg(i);
+        });
+        row.appendChild(b);
+      });
+      box.append(
+        row,
+        el(
+          "p",
+          "learn-callout",
+          "<b>" + pick.roman + " · " + chordName(pick.pc, pick.q, ctx) + "</b>: " + namesList(pick.pcs, ctx)
+        ),
+        diagram({
+          ctx,
+          marks: (m, pc) => (pick.pcs.includes(pc) ? { kind: pc === pick.pc ? "root" : "on" } : null),
+        }),
+        el("h3", "", "Same numbers in every key"),
+        el(
+          "p",
+          "",
+          "In " +
+            keyName(st.root, false) +
+            " the chords are " +
+            chords.map((c) => chordName(c.pc, c.q, ctx)).join(", ") +
+            ". Change the key above and the names change, but the numbers don't. A huge number of songs use just <b>I, IV, V and vi</b>."
+        ),
+        playBtn(" Play I – V – vi – IV", () => {
+          [0, 4, 5, 3].forEach((d, i) => setTimeout(() => playDeg(d), i * 900));
+          return 4.2;
+        }),
+        el(
+          "p",
+          "learn-callout",
+          "This is how Tonic's Sets work: a song's chord plan is stored as numbers, so when you change its key, every chord follows."
+        )
+      );
+    },
+  },
+];
+
+function rootPickerIf(st, redraw) {
+  return indian() ? rootPicker(st, redraw) : el("span");
+}
+
+function scaleMarks(root, pcs) {
+  return (m, pc) => {
+    if (S.inst === "piano") {
+      const r = baseMidi(root);
+      if (m < r || m > r + 12) return null;
+    }
+    return pcs.includes(pc) ? { kind: pc === root ? "root" : "on" } : null;
+  };
+}
+
+/** Plays a scale up and back down; returns how long that takes. */
+function playScale(root, ivs) {
+  const gap = S.inst === "guitar" ? 0.24 : 0.3;
+  if (S.inst === "guitar") {
+    const path = guitarScalePath(root, ivs);
+    const all = path.concat(path.slice(0, -1).reverse());
+    all.forEach((n, i) => playNote(n.midi, i * gap, n.pos));
+    return all.length * gap + 0.6;
+  }
+  const r = baseMidi(root);
+  const up = ivs.map((iv) => r + iv).concat([r + 12]);
+  const all = up.concat(up.slice(0, -1).reverse());
+  playSeq(all, gap);
+  return all.length * gap + 0.6;
+}
+
+/**
+ * Every note of the scale in one hand position, low E string to high E, as
+ * a guitarist would run it. The position is set by the root on the low E
+ * string (or on the A string when that's further up the neck, keeping it
+ * within the first 12 frets); it starts on that root when the root is on the
+ * low E string, otherwise on the lowest scale note there.
+ */
+function guitarScalePath(root, ivs) {
+  const low = [...GUITAR].reverse(); // low E first
+  let f0 = mod12(root - low[0]);
+  let rootString = 0;
+  if (f0 > 7) {
+    rootString = 1;
+    f0 = mod12(root - low[1]);
+  }
+  const lo = Math.max(0, f0 - 1);
+  const hi = lo + 4;
+  const pcs = ivs.map((iv) => mod12(root + iv));
+  const path = [];
+  let last = -1;
+  low.forEach((open, str) => {
+    for (let fret = lo; fret <= hi; fret++) {
+      const midi = open + fret;
+      if (!pcs.includes(mod12(midi)) || midi <= last) continue; // the G-B step can repeat a note
+      if (rootString === 0 && str === 0 && fret < f0) continue; // start on the root
+      path.push({ midi, pos: 5 - str + "-" + fret });
+      last = midi;
+    }
+  });
+  return path;
+}
+
+/** The scale's notes with W / H between them. */
+function stepStrip(pcs, steps, ctx) {
+  const strip = el("div", "learn-steps");
+  const all = pcs.concat([pcs[0]]);
+  all.forEach((pc, i) => {
+    strip.appendChild(el("span", "learn-step-note", labelHTML(pc, ctx)));
+    if (i < steps.length) {
+      const st = steps[i];
+      strip.appendChild(el("span", "learn-step " + (st === 1 ? "h" : st === 2 ? "w" : "w3"), st === 1 ? "H" : st === 2 ? "W" : "1½"));
+    }
+  });
+  return strip;
+}
+
+// ---------- The Learn view ----------
+
+const view = { root: null, open: null, state: {} };
+
+function settingsBar(redraw) {
+  const bar = el("div", "learn-settings");
+  bar.append(
+    seg(
+      [
+        { value: "western", label: "C D E" },
+        { value: "indian", label: "Sa Re Ga" },
+      ],
+      S.names,
+      (v) => {
+        S.names = v;
+        save();
+        redraw();
+      },
+      "Note names"
+    ),
+    seg(
+      [
+        { value: "piano", label: "Piano" },
+        { value: "guitar", label: "Guitar" },
+      ],
+      S.inst,
+      (v) => {
+        S.inst = v;
+        save();
+        redraw();
+      },
+      "Instrument"
+    )
+  );
+  return bar;
+}
+
+function seg(options, value, onPick, aria) {
+  const box = el("div", "tools-switch learn-seg");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", aria);
+  for (const o of options) {
+    const b = el("button", "tools-btn");
+    b.type = "button";
+    b.textContent = o.label;
+    b.setAttribute("aria-pressed", o.value === value ? "true" : "false");
+    b.addEventListener("click", () => onPick(o.value));
+    box.appendChild(b);
+  }
+  return box;
+}
+
+function render() {
+  const root = view.root;
+  const scroll = view.open && root.querySelector(".learn-body") ? root.querySelector(".learn-body").scrollTop : 0;
+  root.innerHTML = "";
+  if (!view.open) return renderList(root);
+  const idx = LESSONS.findIndex((l) => l.id === view.open);
+  const lesson = LESSONS[idx];
+  const st = (view.state[lesson.id] = view.state[lesson.id] || {});
+
+  const head = el("div", "learn-head");
+  const back = el("button", "icon-btn learn-back", "‹");
+  back.type = "button";
+  back.setAttribute("aria-label", "All lessons");
+  back.addEventListener("click", () => history.back());
+  head.append(back, el("h2", "", "<small>Lesson " + (idx + 1) + "</small>" + lesson.title));
+  root.append(head, settingsBar(render));
+
+  const body = el("article", "learn-body");
+  lesson.render(body, st, render);
+  const next = LESSONS[idx + 1];
+  const done = el("button", "pill-btn primary learn-next", next ? "Done · next: " + next.title + " ›" : "Done · back to lessons");
+  done.type = "button";
+  done.addEventListener("click", () => {
+    if (!S.done.includes(lesson.id)) S.done.push(lesson.id);
+    save();
+    if (next) {
+      view.open = next.id;
+      history.replaceState({ learn: next.id }, "");
+      render();
+      root.querySelector(".learn-body").scrollTop = 0;
+    } else {
+      history.back();
+    }
+  });
+  body.appendChild(done);
+  root.appendChild(body);
+  body.scrollTop = scroll;
+}
+
+function renderList(root) {
+  const body = el("div", "learn-body");
+  body.append(
+    el("h2", "learn-title", "Music theory"),
+    el("p", "learn-intro", "Short lessons on the ideas behind keys and chords. Tap the notes in each diagram to hear them."),
+    settingsBar(render)
+  );
+  const list = el("ol", "learn-lessons");
+  LESSONS.forEach((l, i) => {
+    const li = el("li");
+    const b = el("button", "learn-lesson" + (S.done.includes(l.id) ? " done" : ""));
+    b.type = "button";
+    b.innerHTML =
+      '<span class="learn-num">' +
+      (S.done.includes(l.id) ? "✓" : i + 1) +
+      '</span><span class="learn-lesson-text"><b>' +
+      l.title +
+      "</b><small>" +
+      l.blurb +
+      "</small></span>";
+    b.addEventListener("click", () => openLesson(l.id));
+    li.appendChild(b);
+    list.appendChild(li);
+  });
+  body.appendChild(list);
+  root.appendChild(body);
+}
+
+function openLesson(id) {
+  view.open = id;
+  history.pushState({ learn: id }, "");
+  render();
+}
+
+window.addEventListener("popstate", (e) => {
+  if (!view.root || !view.open) return;
+  const id = e.state && e.state.learn;
+  view.open = id && LESSONS.some((l) => l.id === id) ? id : null;
+  render();
+});
+
+/** Builds the Learn view into its section; call show() whenever the tab opens. */
+export function mountLearn(root) {
+  view.root = root;
+  render();
+  return {
+    show() {
+      if (!root.childElementCount) render();
+    },
+  };
+}

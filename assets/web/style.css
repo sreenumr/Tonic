@@ -1714,6 +1714,25 @@ select:focus-visible {
   to { opacity: 0; }
 }
 
+/* Pages side by side: wide screens only. */
+.sheet-pages {
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.sheet-pages-label {
+  margin-right: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.sheet-pages .pill-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .sheet-foot {
   flex: none;
   display: flex;
@@ -1931,8 +1950,8 @@ select:focus-visible {
 
 /* ---------- Chord sheet on wide screens (desktop, tablet landscape) ----------
    Matches WIDE_SHEET in app.js. The sheet fills the window and flows into
-   columns left to right like a songbook; a stanza never splits across
-   columns, and pages turn sideways. */
+   columns left to right like a songbook; a stanza may continue in the
+   next column (no holes at the bottom), and pages turn sideways. */
 @media (min-width: 900px) and (min-height: 500px) {
   #sheet {
     max-width: none;
@@ -1948,6 +1967,11 @@ select:focus-visible {
     font-size: 13.5px;
   }
 
+  #sheet .sheet-pages {
+    display: flex;
+  }
+
+  /* Starting values: app.js sets font-size and columns (applySheetPages). */
   #sheet-body {
     padding: 18px 0 8px;
     font-size: 22px;
@@ -2000,6 +2024,39 @@ select:focus-visible {
 
 .sheet-block {
   break-inside: avoid;
+}
+
+/* On screen, stanzas flow on into the next column, but a line keeps its
+   chords, a label keeps its stanza, and no line is left on its own. */
+@media screen and (min-width: 900px) and (min-height: 500px) {
+  #sheet-body .sheet-block {
+    break-inside: auto;
+  }
+
+  #sheet-body .sheet-line,
+  #sheet-body .sheet-label {
+    break-inside: avoid;
+  }
+
+  #sheet-body .sheet-label,
+  #sheet-body .sheet-label + .sheet-line,
+  #sheet-body .sheet-line:first-child {
+    break-after: avoid;
+  }
+
+  #sheet-body .sheet-line:last-child {
+    break-before: avoid;
+  }
+
+  #sheet-body .sheet-line:has(+ .sheet-blank) {
+    break-before: avoid;
+  }
+
+  /* A margin (unlike a height) vanishes at the end of a column. */
+  #sheet-body .sheet-blank {
+    height: 0;
+    margin-bottom: 0.8em;
+  }
 }
 
 /* ---------- Export & backup ---------- */
@@ -3195,4 +3252,1123 @@ select:focus-visible {
 
 .key-now.found .key-value {
   color: #2fbf71;
+}
+
+/* ---------- Learn tab ---------- */
+
+/* Five tabs on a phone: the logo mark alone, and slightly tighter tabs. */
+@media (max-width: 420px) {
+  .brand h1,
+  .brand .debug-badge {
+    display: none;
+  }
+
+  .tab {
+    padding: 7px 11px;
+  }
+}
+
+.learn-body > *,
+.learn > * {
+  flex-shrink: 0;
+}
+
+#view-learn {
+  flex-direction: column;
+}
+
+.learn {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.learn-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 2px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.learn-title {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.learn-intro {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.learn-settings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.learn-seg {
+  margin-top: 0;
+}
+
+.learn-seg .tools-btn {
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+
+.learn-lessons {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.learn-lesson {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.learn-lesson:active {
+  background: var(--surface-2);
+}
+
+.learn-num {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-3);
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.learn-lesson.done .learn-num {
+  background: rgba(47, 191, 113, 0.18);
+  color: #2fbf71;
+}
+
+.learn-lesson-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.learn-lesson-text b {
+  font-size: 15px;
+}
+
+.learn-lesson-text small {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.learn-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 720px;
+  margin: 4px auto 8px;
+}
+
+.learn-back {
+  flex: none;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.learn-head h2 {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.learn-head h2 small {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.learn-body h3 {
+  margin: 8px 0 -4px;
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.learn-body p,
+.learn-list {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.learn-body p b,
+.learn-list b {
+  color: var(--text);
+}
+
+.learn-list {
+  padding-left: 20px;
+}
+
+.learn-hint {
+  font-size: 12.5px !important;
+  text-align: center;
+  color: var(--text-3) !important;
+}
+
+.learn-callout {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.chord-callout {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text) !important;
+  font-size: 16px !important;
+}
+
+.chord-callout small {
+  margin-left: 3px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.learn-chord {
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.sg.komal {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.learn-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.learn-chips.roots .pill-btn {
+  min-width: 40px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.learn-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.learn-pick-label {
+  flex: none;
+  padding-top: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  min-width: 34px;
+}
+
+.learn-play {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.learn-play svg {
+  width: 16px;
+  height: 16px;
+}
+
+.learn-next {
+  margin-top: 14px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.learn-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-weight: 750;
+}
+
+.learn-step-note {
+  min-width: 26px;
+  padding: 5px 5px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  text-align: center;
+  font-size: 13px;
+}
+
+.learn-step {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--text-3);
+}
+
+.learn-step.h {
+  color: #f5a524;
+}
+
+.learn-degrees {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.learn-degree {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.learn-degree span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.learn-degree b {
+  font-size: 13.5px;
+}
+
+.learn-degree.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+/* Diagrams */
+
+.learn-diagram {
+  width: 100%;
+}
+
+.learn-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.kb .key {
+  cursor: pointer;
+}
+
+.kb .white rect {
+  fill: #e9edf5;
+  stroke: #10131a;
+  stroke-width: 1;
+}
+
+.kb .black rect {
+  fill: #1b1f29;
+  stroke: #10131a;
+  stroke-width: 1;
+}
+
+.kb .key.hit rect {
+  fill: var(--accent-2);
+}
+
+.learn .mk {
+  fill: var(--accent);
+}
+
+.learn .root .mk {
+  fill: #f5a524;
+}
+
+.learn .mk-t {
+  fill: #fff;
+  font-weight: 800;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.learn .mk-t.komal {
+  text-decoration: underline;
+}
+
+.kb .mk,
+.fb .mk {
+  pointer-events: none;
+}
+
+.fb .string {
+  stroke: var(--text-3);
+}
+
+.fb .fret {
+  stroke: var(--line-strong);
+  stroke-width: 1.4;
+}
+
+.fb .nut {
+  fill: var(--text-2);
+}
+
+.fb .inlay {
+  fill: var(--surface-3);
+}
+
+.fb .fret-n {
+  fill: var(--text-3);
+  font-size: 8px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.fb .hitbox {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.fb .pos.hit .hitbox {
+  fill: var(--accent-soft);
+}
+
+.learn-play:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fb .pos.hit .mk {
+  fill: #fff;
+}
+
+.fb .pos.hit .mk-t {
+  fill: var(--accent);
+}
+
+.learn-step.w3 {
+  color: var(--accent-2);
+}
+
+/* ---------- Desktop: dock in the top bar, slim song cards ----------
+   The bottom bar's status, main button and toggles sit between the brand
+   and the tabs, and each song's note and tempo share its title row, so more
+   songs fit on screen. Nothing is hidden. Narrower screens are unchanged. */
+@media screen and (min-width: 1000px) and (min-height: 500px) and (orientation: landscape) {
+  .app {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: center;
+    padding-bottom: 8px;
+  }
+
+  .topbar {
+    display: contents;
+  }
+
+  .brand {
+    grid-area: 1 / 1;
+  }
+
+  .tabs {
+    grid-area: 1 / 3;
+    margin: 8px 0;
+  }
+
+  .views {
+    grid-area: 2 / 1 / 3 / -1;
+    align-self: stretch;
+    min-width: 0;
+  }
+
+  .dock {
+    grid-area: 1 / 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .dock .status {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    max-height: 3.9em;
+    line-height: 1.3;
+    font-size: 11.5px;
+    white-space: normal;
+  }
+
+  .dock-row {
+    flex: none;
+    grid-template-columns: auto auto auto;
+    gap: 4px;
+  }
+
+  .dock .main-btn {
+    width: 40px;
+    height: 40px;
+    box-shadow: none;
+  }
+
+  .dock .main-btn .ico {
+    width: 20px;
+    height: 20px;
+  }
+
+  .song.song-view {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 10px;
+  }
+
+  .song-view .song-top {
+    display: contents;
+  }
+
+  .song-view .drag-handle {
+    height: 32px;
+    margin: 0 0 0 -6px;
+  }
+
+  .song-view .song-title {
+    flex: 0 1 auto;
+  }
+
+  .song-view .song-intro {
+    order: 1;
+    flex: 1 1 0;
+    width: auto;
+    min-width: 120px;
+    margin: 0;
+  }
+
+  .song-view > .tempo-ctl {
+    order: 2;
+    flex: none;
+    margin: 0;
+  }
+
+  .song-view .sheet-btn {
+    order: 3;
+  }
+
+  .song-view .song-key {
+    order: 4;
+  }
+
+  .song-view .chord-row {
+    order: 6;
+    flex: 1 0 100%;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .song-view.long-intro .song-title {
+    flex: 1 1 0;
+  }
+
+  .song-view.long-intro .song-intro {
+    order: 5;
+    flex: 1 0 100%;
+  }
+
+  /* Degree beside the chord name rather than above it. */
+  .song-view .chord-row.compact,
+  .song-view .chord-row.compact .chord-chip,
+  .song-view .chord-row.compact .row-btn {
+    min-height: 32px;
+  }
+
+  .song-view .chord-row.compact .chord-chip {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: center;
+    gap: 6px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .song-view .row-btn {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+
+/* ---------- Selecting songs (move, copy, delete) ---------- */
+
+.sets-head[hidden],
+.select-bar[hidden],
+.undo-bar[hidden],
+.add-set-btn[hidden],
+.dest-program[hidden] {
+  display: none;
+}
+
+.select-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 41px;
+}
+
+.select-count {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-bar .pill-btn {
+  padding: 7px 12px;
+}
+
+.select-bar .pill-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.song-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0 0 0 -6px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.song.selectable {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.song.selected {
+  background: var(--accent-soft);
+  border-color: rgba(76, 141, 246, 0.6);
+}
+
+/* A long press selects the card, not its text. */
+.song-title,
+.song .chord-chip {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.undo-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 10;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 16px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  font-size: 13.5px;
+  background: var(--surface-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.8);
+}
+
+.undo-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-bar .pill-btn {
+  color: var(--accent-2);
+}
+
+.dest-program {
+  flex: none;
+}
+
+.dest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dest-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.dest-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dest-item:focus-visible {
+  outline: 2px solid var(--accent-2);
+}
+
+.dest-name {
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dest-note {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ---------- Fit set: every song of a set on one screen ----------
+   .set-block.fit and --row (a row's height) are set by fitSets() in app.js. */
+
+.set-block.fit .song-list {
+  gap: 3px;
+}
+
+.set-block.fit .song-view:not(.open) {
+  height: var(--row);
+  border-radius: var(--radius-sm);
+}
+
+.song-fold {
+  display: none;
+}
+
+.set-block.fit .song-check {
+  width: 16px;
+  height: 16px;
+}
+
+/* Wide screens: one line per song, every control in place. */
+@media screen and (min-width: 1000px) and (min-height: 500px) and (orientation: landscape) {
+  .fit-sets #view-sets {
+    --fit-w: min(100vw - 48px, 1600px);
+    flex: none;
+    width: var(--fit-w);
+    margin-left: calc((100% - var(--fit-w)) / 2);
+  }
+
+  .set-block.fit .song-view {
+    flex-wrap: nowrap;
+    gap: 0 8px;
+    padding: 0 8px;
+    --ctl: min(var(--row) - 4px, 32px);
+  }
+
+  .set-block.fit .song-view .drag-handle {
+    height: 100%;
+  }
+
+  .set-block.fit .song-view .song-title {
+    flex: 0 1 17%;
+    min-width: 90px;
+    font-size: 14.5px;
+  }
+
+  .set-block.fit .song-view .song-intro {
+    order: 1;
+    flex: 1 1 60px;
+    min-width: 60px;
+    height: var(--ctl);
+    padding: 0 8px;
+  }
+
+  .set-block.fit .song-view .chord-row {
+    order: 2;
+    flex: 0 1 44%;
+    min-width: 330px;
+    height: var(--ctl);
+  }
+
+  .set-block.fit .song-view .chord-row.compact,
+  .set-block.fit .song-view .chord-row.compact .chord-chip,
+  .set-block.fit .song-view .chord-row.compact .row-btn,
+  .set-block.fit .song-view .plan-empty {
+    min-height: 0;
+  }
+
+  .set-block.fit .song-view .chord-row.compact .chord-chip {
+    align-items: center;
+    padding: 0 1px;
+    gap: 5px;
+    border-top-width: 2px;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .set-block.fit .song-view .chord-row.compact .chord-chip .name {
+    font-size: 13.5px;
+  }
+
+  .set-block.fit .song-view .plan-empty {
+    padding: 0 8px;
+  }
+
+  .set-block.fit .song-view .row-btn {
+    border-radius: 8px;
+  }
+
+  .set-block.fit .song-view .row-btn.view span {
+    line-height: 1.15;
+  }
+
+  .set-block.fit .song-view > .tempo-ctl {
+    order: 3;
+    min-width: 116px;
+  }
+
+  .set-block.fit .song-view .sheet-btn {
+    order: 4;
+  }
+
+  .set-block.fit .song-view .song-key {
+    order: 5;
+  }
+
+  .set-block.fit .song-view .icon-btn,
+  .set-block.fit .song-view .tempo-play,
+  .set-block.fit .song-view .tempo-mute {
+    width: min(var(--ctl), 28px);
+    height: min(var(--ctl), 28px);
+  }
+
+  .set-block.fit .song-view .tempo-add {
+    padding: 1px 10px;
+  }
+
+  .set-block.fit .song-view .song-key .key-select {
+    height: var(--ctl);
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+
+/* Not enough width for degrees beside seven chords: they're in the tooltip. */
+@media screen and (min-width: 1000px) and (max-width: 1239px) and (min-height: 500px) and (orientation: landscape) {
+  .set-block.fit .song-view .chord-row.compact .chord-chip:not(button) .roman {
+    display: none;
+  }
+}
+
+/* Phones: title, tempo and key over the chords; a tap opens the full card. */
+@media screen and (max-width: 999.98px), screen and (max-height: 499.98px), screen and (orientation: portrait) {
+  .set-block.fit .song-view:not(.open) {
+    display: grid;
+    grid-template-columns: 14px 20px minmax(0, max-content) minmax(0, 1fr) auto 28px 38px;
+    align-content: center;
+    align-items: center;
+    column-gap: 4px;
+    padding: 0 4px;
+    cursor: pointer;
+  }
+
+  .set-block.fit .song-view:not(.open) .song-top {
+    display: contents;
+  }
+
+  .set-block.fit .song-view:not(.open) .song-intro:placeholder-shown,
+  .set-block.fit .song-view:not(.open) .tempo-unit,
+  .set-block.fit .song-view:not(.open) .tempo-play,
+  .set-block.fit .song-view:not(.open) .tempo-add,
+  .set-block.fit .song-view:not(.open) .song-key .icon-btn,
+  .set-block.fit .song-view:not(.open) .row-btn-wrap,
+  .set-block.fit .song-view:not(.open) .tempo-mute,
+  .set-block.fit .song-view:not(.open) .beat-dots {
+    display: none;
+  }
+
+  .set-block.fit .song-view:not(.open) .drag-handle,
+  .set-block.fit .song-view:not(.open) .song-check {
+    grid-area: 1 / 1 / span var(--lines, 2) / 2;
+    margin: 0;
+  }
+
+  .set-block.fit .song-view:not(.open) .song-num {
+    grid-area: 1 / 2 / span var(--lines, 2) / 3;
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+  }
+
+  .set-block.fit .song-view:not(.open) .song-title {
+    grid-area: 1 / 3 / 2 / 5;
+    font-size: 14px;
+    line-height: 15px;
+  }
+
+  .set-block.fit .song-view:not(.open) > .tempo-ctl {
+    display: contents;
+  }
+
+  .set-block.fit .song-view:not(.open) .tempo-label {
+    grid-area: 1 / 5;
+    pointer-events: none;
+  }
+
+  .set-block.fit .song-view:not(.open) .tempo-label {
+    padding: 0;
+    font-size: 11px;
+    line-height: 13px;
+  }
+
+  .set-block.fit .song-view:not(.open) .sheet-btn {
+    grid-area: 1 / 6 / span var(--lines, 2) / 7;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+  }
+
+  .set-block.fit .song-view:not(.open) .song-key {
+    grid-area: 1 / 7 / span var(--lines, 2) / 8;
+    pointer-events: none;
+  }
+
+  .set-block.fit .song-view:not(.open) .song-key .key-select {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 16px;
+    text-align: center;
+    text-align-last: center;
+    opacity: 1;
+  }
+
+  .set-block.fit .song-view:not(.open) .chord-row {
+    grid-area: 2 / 3 / 3 / 6;
+    gap: 5px;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .set-block.fit .song-view:not(.open) .chord-row .chord-chip {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    opacity: 1;
+  }
+
+  .set-block.fit .song-view:not(.open) .chord-row .roman {
+    display: none;
+  }
+
+  .set-block.fit .song-view:not(.open) .chord-row .name {
+    font-size: 11.5px;
+    letter-spacing: -0.02em;
+    line-height: 13px;
+    color: var(--accent-2);
+  }
+
+  .set-block.fit .song-view:not(.open) .chord-row .quality-minor .name {
+    color: var(--minor);
+  }
+
+  .set-block.fit .song-view:not(.open) .chord-row .quality-diminished .name {
+    color: var(--dim);
+  }
+
+  .set-block.fit .song-view:not(.open) .plan-empty {
+    padding: 0;
+    border: 0;
+    font-size: 11px;
+    line-height: 13px;
+    text-align: left;
+  }
+
+  /* "How it starts": after the chords when there are few... */
+  .set-block.fit .song-view:not(.open) .song-intro {
+    grid-area: 2 / 4 / 3 / 6;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 11px;
+    line-height: 13px;
+    height: 13px;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+
+  .set-block.fit .song-view:not(.open).has-note .chord-row {
+    grid-column: 3 / 4;
+    margin-right: 5px;
+  }
+
+  /* ...beside the title when five or more chords need the line... */
+  .set-block.fit .song-view:not(.open).has-note:has(.chord-row > .chord-chip:nth-child(6)) {
+    grid-template-columns: 14px 20px fit-content(110px) minmax(0, 1fr) auto 28px 38px;
+  }
+
+  .set-block.fit .song-view:not(.open).has-note:has(.chord-row > .chord-chip:nth-child(6)) .song-title {
+    grid-column: 3 / 4;
+  }
+
+  .set-block.fit .song-view:not(.open).has-note:has(.chord-row > .chord-chip:nth-child(6)) .song-intro {
+    grid-area: 1 / 4 / 2 / 5;
+  }
+
+  .set-block.fit .song-view:not(.open).has-note:has(.chord-row > .chord-chip:nth-child(6)) .chord-row {
+    grid-column: 3 / 6;
+    margin-right: 0;
+  }
+
+  /* ...or on a line of its own when the rows are tall enough for three. */
+  .set-block.fit.tall .song-view.has-note:not(.open) {
+    --lines: 3;
+  }
+
+  .set-block.fit.tall .song-view.has-note:not(.open) .song-title {
+    grid-column: 3 / 5 !important;
+  }
+
+  .set-block.fit.tall .song-view.has-note:not(.open) .chord-row {
+    grid-column: 3 / 6 !important;
+  }
+
+  .set-block.fit.tall .song-view.has-note:not(.open) .song-intro {
+    grid-area: 3 / 3 / 4 / 6 !important;
+  }
+
+  /* An open card: a clear way back to the row, level with the tempo. */
+  .set-block.fit .song-view.open {
+    position: relative;
+    padding-bottom: 54px;
+  }
+
+  .set-block.fit .song-view.open .song-fold {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 8px;
+    height: 38px;
+    display: block;
+  }
+
+  /* Seven chords, the fit toggle and the set shortcuts share little room. */
+  .sets-sub {
+    gap: 5px;
+  }
+}
+
+/* ---------- Reordering sets ---------- */
+
+.set-grip {
+  margin: -6px 0 -6px -2px;
+}
+
+.sets-reorder {
+  gap: 6px;
+}
+
+.sets-reorder .song-list,
+.sets-reorder .song-add,
+.sets-reorder .add-set-btn,
+.sets-reorder .set-block-head .pill-btn,
+.sets-reorder .set-block-head .icon-btn {
+  display: none;
+}
+
+.sets-reorder .set-block-head {
+  position: static;
+  margin: 0;
+  padding: 12px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.set-block.dragging {
+  position: relative;
+  z-index: 5;
+}
+
+.set-block.dragging .set-block-head {
+  background: var(--surface-2);
+  border-color: var(--accent);
+  box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.7);
 }

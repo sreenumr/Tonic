@@ -27,6 +27,14 @@ same detection engine and frontend.
   just that one. Adjustable A4 reference (415 to 466 Hz). Pitch is found in
   Go (YIN, under 1 cent of error); the needle is smoothed and ignores
   one-off glitches.
+- **Learn**: six short music-theory lessons (notes, intervals, scales
+  (major, minor, major and minor pentatonic), relative keys, building
+  chords, chords in a key) with a piano or guitar diagram you can tap to
+  hear. On guitar, scales run through one hand position from the low E
+  string to the high E and back, each fret lit as it sounds. Note names switch
+  between Western (C D E) and Indian sargam (Sa Re Ga, with Sa on the key's
+  root, komal notes underlined and tivra Ma as Ma′). Finished lessons are
+  ticked off on this device.
 - **Metronome** (Tools tab): 30 to 300 BPM with the tempo's name (Andante,
   Allegro...), time signatures 2/4 to 12/8, 1 to 4 clicks per beat
   (eighths, triplets, sixteenths), tap tempo and mute. Space starts and
@@ -44,8 +52,14 @@ same detection engine and frontend.
 - **How it starts**: a one-line note at the top of each song card ("Capo 2, strum Em7
   for 4 bars"), so you know what to play to bring the song in. It's also
   printed in the PDF set list and songbook.
+- **Fit set**: shrinks a set's cards just enough to see all its songs at once (on
+  a phone, tap a row to open its full card). Drag a set by its header to reorder sets.
+- **Select songs**: Select on a set (or long-press / Ctrl+click a song), tick
+  songs, then move or copy them to any set or program, or delete them, with Undo.
 - **Wide screens** (PC, tablet): chord sheets flow into columns with bigger
   text, so a whole song fits on one screen. The mouse wheel turns pages.
+  **Pages** sets how many show side by side: Auto uses as few as hold the whole
+  song (up to 4, shrinking the text if needed), or pick 1-4 yourself.
 - **Export**: a set list or a full songbook as a PDF, plus a JSON backup
   file you can import on any device.
 - **Cloud sync** (optional; desktop and Android debug builds): keeps

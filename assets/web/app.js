@@ -1,3 +1,5 @@
+import { mountLearn } from "./learn.js";
+
 // Tonic frontend: a single-screen app with two views - Live (mic) and File
 // (upload) - both rendering the same result shape from the Go backend into
 // a fixed layout that's built once up front and then updated in place.
@@ -401,6 +403,7 @@ function chordLabel(chord) {
 // ---------- Views, status line, main button ----------
 
 const liveToggle = document.getElementById("live-toggle"); // the dock's main button
+const learnView = mountLearn(document.getElementById("learn"));
 const liveResults = document.getElementById("live-results");
 const fileResults = document.getElementById("file-results");
 const liveStatusDot = document.getElementById("live-status-dot");
@@ -435,12 +438,14 @@ const statusText = {
   sets: { text: "Change a song's key and its chords follow", error: false },
   tuner: { text: "Tap the mic to start the tuner", error: false },
   metro: { text: "Set a tempo, then tap play", error: false },
+  learn: { text: "Tap any note in a diagram to hear it", error: false },
 };
 
 function setStatus(view, text, isError) {
   statusText[view] = { text: text || "", error: !!isError };
   if (view === statusKey(activeView)) {
     statusEl.textContent = statusText[view].text;
+    statusEl.title = statusText[view].text; // the desktop top bar may clip a long one
     statusEl.classList.toggle("error", statusText[view].error);
   }
 }
@@ -469,12 +474,15 @@ function syncMainButton() {
   );
   // Notes (live detected pitches) mean nothing for a set list; neither toggle applies to the tuner.
   const toolsMode = activeView === "tuner";
-  PREFS.notes.button.style.visibility = setsMode || toolsMode ? "hidden" : "";
-  PREFS.chords.button.style.visibility = toolsMode ? "hidden" : "";
+  const learnMode = activeView === "learn";
+  PREFS.notes.button.style.visibility = setsMode || toolsMode || learnMode ? "hidden" : "";
+  PREFS.chords.button.style.visibility = toolsMode || learnMode ? "hidden" : "";
+  liveToggle.style.visibility = learnMode ? "hidden" : "";
 }
 
 function switchView(view) {
   if (activeView === "tuner" && view !== "tuner") stopTuner();
+  if (activeView === "sets" && view !== "sets") endSelect(false);
   activeView = view;
   document.querySelectorAll(".tab").forEach((t) => {
     const on = t.dataset.view === view;
@@ -485,6 +493,9 @@ function switchView(view) {
   document.getElementById("view-file").hidden = view !== "file";
   document.getElementById("view-sets").hidden = view !== "sets";
   document.getElementById("view-tuner").hidden = view !== "tuner";
+  document.getElementById("view-learn").hidden = view !== "learn";
+  if (view === "learn") learnView.show();
+  if (view === "sets") fitSets();
   if (view === "sets") syncActiveJump(); // positions are only real once visible
   const key = statusKey(view);
   setStatus(key, statusText[key].text, statusText[key].error);
@@ -1272,6 +1283,8 @@ const setsUI = {
   })(),
   lastKey: { pc: 7, minor: false },
   picking: null, // id of the song whose planned chords are being picked
+  openSong: null, // id of the row opened into its full card (phones, Fit set)
+  selecting: null, // a Set of the selected songs' ids while selecting, else null
 };
 const setEls = {
   picker: document.getElementById("program-picker"),
@@ -1290,6 +1303,7 @@ const setEls = {
 const setJumps = document.getElementById("set-jumps");
 
 function saveSets() {
+  hideUndo();
   try {
     localStorage.setItem(PROGRAMS_STORAGE, JSON.stringify(progData));
   } catch (e) {
@@ -1366,6 +1380,8 @@ function renderSets() {
 
   // Header: program picker, or the name field while editing.
   setEls.picker.textContent = prog.name || "Untitled program";
+  const selecting = !!setsUI.selecting;
+  document.querySelector(".sets-head").hidden = selecting;
   setEls.picker.hidden = setsUI.editing;
   if (setsUI.editing) closeProgramMenu();
   setEls.nameInput.hidden = !setsUI.editing;
@@ -1381,7 +1397,7 @@ function renderSets() {
   setEls.levelBtn.textContent = LEVEL_LABELS[setsUI.level] || LEVEL_LABELS.full;
   setEls.levelBtn.hidden = !PREFS.chords.on || setsUI.editing;
   setJumps.hidden = setsUI.editing;
-  document.getElementById("set-add-top").hidden = setsUI.editing;
+  document.getElementById("set-add-top").hidden = setsUI.editing || selecting;
 
   const scrollTop = setEls.sections.scrollTop;
   setEls.addForm.remove();
@@ -1393,9 +1409,12 @@ function renderSets() {
   addSet.className = "add-set-btn";
   addSet.textContent = "+ Add set";
   addSet.addEventListener("click", addNewSet);
+  addSet.hidden = selecting;
   setEls.sections.appendChild(addSet);
+  fitSets();
   setEls.sections.scrollTop = scrollTop;
   renderSetJumps(prog);
+  syncSelectUI();
   syncMainButton();
 }
 
@@ -1406,6 +1425,7 @@ function setSection(prog, set, si) {
 
   const head = document.createElement("div");
   head.className = "set-block-head";
+  if (prog.sets.length > 1 && !setsUI.selecting) head.appendChild(setGrip(sec));
   if (setsUI.editing) {
     const name = document.createElement("input");
     name.className = "set-name-input";
@@ -1418,6 +1438,13 @@ function setSection(prog, set, si) {
       saveSets();
     });
     head.appendChild(name);
+    if (prog.sets.length > 1) {
+      const up = iconButton("", "Move set up", "↑", () => moveSet(prog, si, -1));
+      up.disabled = si === 0;
+      const down = iconButton("", "Move set down", "↓", () => moveSet(prog, si, 1));
+      down.disabled = si === prog.sets.length - 1;
+      head.append(up, down);
+    }
     const armed = setsUI.armed === set.id;
     const del = document.createElement("button");
     del.type = "button";
@@ -1448,7 +1475,9 @@ function setSection(prog, set, si) {
     add.className = "pill-btn";
     add.textContent = setsUI.addingTo === set.id ? "Close" : "+ Song";
     add.addEventListener("click", () => openAddSong(setsUI.addingTo === set.id ? null : set.id));
-    head.append(name, count, add);
+    head.append(name, count);
+    if (set.songs.length) head.append(setSelectButton(set));
+    if (!setsUI.selecting) head.append(add);
   }
   sec.appendChild(head);
 
@@ -1741,6 +1770,7 @@ function fillTempoControl(box, song) {
     add.type = "button";
     add.className = "tempo-add";
     add.textContent = "+ Tempo";
+    add.setAttribute("aria-label", "Set the tempo");
     add.addEventListener("click", () => openTempo(song));
     box.appendChild(add);
     return;
@@ -2101,6 +2131,8 @@ function songRow(prog, si, song, i) {
   const title = document.createElement("span");
   title.className = "song-title";
   title.textContent = song.title;
+  title.title = song.title; // a compact row may cut it short
+  li.classList.toggle("open", setsUI.openSong === song.id);
   const hasSheet = !!(song.sheet && song.sheet.text && song.sheet.text.trim());
   const sheetBtn = iconButton("sheet-btn" + (hasSheet ? " has-sheet" : ""), hasSheet ? "Open chord sheet" : "Add a chord sheet", "", () =>
     openSheet(song, set, i),
@@ -2137,7 +2169,32 @@ function songRow(prog, si, song, i) {
   li.appendChild(chordRow);
   li.appendChild(tempoControl(song));
   li.prepend(introField(song)); // how the song starts: first thing on the card
+  li.classList.add("song-view");
+  const fold = document.createElement("button"); // only shown on an open card (phones, Fit set)
+  fold.type = "button";
+  fold.className = "pill-btn song-fold";
+  fold.textContent = "▲ Close card";
+  fold.addEventListener("click", () => {
+    toggleOpenSong(li);
+    li.querySelector(".song-title").focus({ preventScroll: true });
+  });
+  li.appendChild(fold);
+  syncIntroRow(li, song);
+  if (setsUI.selecting) makeSelectable(li, song);
   return li;
+}
+
+/**
+ * Wide screens put the note beside the title (see style.css). When the two
+ * are too long to share the row, the note keeps a row of its own instead of
+ * being cut off.
+ */
+function syncIntroRow(li, song) {
+  const note = (song.intro || "").length;
+  const title = song.title.length;
+  if (!li) return;
+  li.classList.toggle("long-intro", note > 40 || title > 40 || note + title > 55);
+  li.classList.toggle("has-note", note > 0);
 }
 
 /** One-line note on how the song starts ("Capo 2, strum G for 2 bars"). Saved as song.intro. */
@@ -2147,6 +2204,7 @@ function introField(song) {
   input.type = "text";
   input.maxLength = 120;
   input.value = song.intro || "";
+  input.title = input.value; // a compact row may cut it short
   input.placeholder = "How it starts, e.g. strum G for 2 bars";
   input.setAttribute("aria-label", "How " + song.title + " starts");
   input.autocomplete = "off";
@@ -2156,6 +2214,8 @@ function introField(song) {
     if (v === (song.intro || "")) return;
     if (v) song.intro = v;
     else delete song.intro;
+    input.title = v;
+    syncIntroRow(input.closest(".song"), song);
     saveSets();
   });
   input.addEventListener("keydown", (e) => {
@@ -2184,6 +2244,7 @@ function chordChip(chord, tag) {
   const roman = document.createElement("span");
   roman.className = "roman";
   roman.textContent = chord.roman;
+  li.title = chord.roman;
   const name = document.createElement("span");
   name.className = "name";
   name.textContent = chord.label;
@@ -2642,7 +2703,7 @@ setEls.addForm.addEventListener("submit", (e) => {
 
 /** True while the dock's floating button acts as "Done" (adding or editing). */
 function setsSaveMode() {
-  return setsUI.editing || !!setsUI.addingTo;
+  return setsUI.editing || !!setsUI.addingTo || !!setsUI.selecting;
 }
 
 /**
@@ -2651,6 +2712,10 @@ function setsSaveMode() {
  * closes the form / leaves edit mode.
  */
 function toggleAddSong() {
+  if (setsUI.selecting) {
+    endSelect(false);
+    return;
+  }
   if (setsUI.editing) {
     setsUI.editing = false;
     setsUI.armed = null;
@@ -2673,6 +2738,560 @@ function toggleAddSong() {
   }
   const sets = activeProgram().sets;
   openAddSong(sets[sets.length - 1].id);
+}
+
+// ---------- Select several songs: move, copy, delete ----------
+//
+// "Select" on a set's header (or a long press / Ctrl+click on a card) turns
+// the cards into checkboxes; the program row becomes an action bar. Moving
+// keeps the song objects and ids (sync sees a move), copies get new ids.
+
+const selEls = {
+  bar: document.getElementById("select-bar"),
+  close: document.getElementById("select-close"),
+  count: document.getElementById("select-count"),
+  move: document.getElementById("select-move"),
+  copy: document.getElementById("select-copy"),
+  del: document.getElementById("select-delete"),
+  panel: document.getElementById("dest"),
+  panelTitle: document.getElementById("dest-title"),
+  panelClose: document.getElementById("dest-close"),
+  panelProg: document.getElementById("dest-program"),
+  panelList: document.getElementById("dest-list"),
+  undo: document.getElementById("undo-bar"),
+  undoText: document.getElementById("undo-text"),
+  undoBtn: document.getElementById("undo-btn"),
+};
+const UNDO_MS = 10000;
+let selectLast = null; // last song toggled, for Shift+click ranges
+let selectHeldAt = 0; // when a long press started selecting: the click that ends it isn't a toggle
+let destMode = "move";
+
+/** Ids of the program's songs in playing order. */
+function songOrder(prog) {
+  return prog.sets.flatMap((s) => s.songs.map((x) => x.id));
+}
+
+function startSelect(id) {
+  if (setsUI.selecting) return;
+  setsUI.selecting = new Set(id ? [id] : []);
+  setsUI.editing = false;
+  setsUI.addingTo = null;
+  setsUI.armed = null;
+  setsUI.picking = null;
+  setsUI.openSong = null;
+  selectLast = id || null;
+  hideUndo();
+  closeProgramMenu();
+  renderSets();
+  // So the phone's back button leaves selection instead of the app.
+  try {
+    history.pushState({ select: true }, "");
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function endSelect(fromHistory) {
+  if (!setsUI.selecting) return;
+  setsUI.selecting = null;
+  setsUI.armed = null;
+  closeDest();
+  if (!fromHistory && history.state && history.state.select) history.back();
+  renderSets();
+}
+
+window.addEventListener("popstate", (e) => {
+  if (!setsUI.selecting || (e.state && e.state.select)) return;
+  if (!selEls.panel.hidden) {
+    closeDest(); // back closes the panel first
+    history.pushState({ select: true }, "");
+    return;
+  }
+  endSelect(true);
+});
+
+/** Reflects the selection in the cards and the action bar (no re-render, so nothing jumps). */
+function syncSelectUI() {
+  selEls.bar.hidden = !setsUI.selecting;
+  if (!setsUI.selecting) return;
+  const prog = activeProgram();
+  const ids = songOrder(prog);
+  // E.g. deleted on another device meanwhile.
+  for (const id of [...setsUI.selecting]) if (!ids.includes(id)) setsUI.selecting.delete(id);
+  const n = setsUI.selecting.size;
+  selEls.count.textContent = n ? n + " selected" : "Select songs";
+  for (const b of [selEls.move, selEls.copy, selEls.del]) b.disabled = !n;
+  const armed = setsUI.armed === "selection" && n > 0;
+  selEls.del.textContent = armed ? "Tap again" : "Delete";
+  selEls.del.classList.toggle("armed", armed);
+  for (const li of setEls.sections.querySelectorAll(".song")) {
+    const picked = setsUI.selecting.has(li.dataset.songId);
+    li.classList.toggle("selected", picked);
+    const box = li.querySelector(".song-check");
+    if (box) box.checked = picked;
+  }
+  for (const block of setEls.sections.querySelectorAll(".set-block")) {
+    const set = prog.sets.find((s) => s.id === block.dataset.setId);
+    const btn = block.querySelector(".set-select");
+    if (set && btn) btn.textContent = set.songs.every((x) => setsUI.selecting.has(x.id)) ? "Select none" : "Select all";
+  }
+}
+
+function toggleSelected(id, range) {
+  const ids = songOrder(activeProgram());
+  const from = ids.indexOf(selectLast);
+  const to = ids.indexOf(id);
+  if (range && from >= 0) {
+    for (const x of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) setsUI.selecting.add(x);
+  } else if (!setsUI.selecting.delete(id)) {
+    setsUI.selecting.add(id);
+  }
+  selectLast = id;
+  setsUI.armed = null;
+  syncSelectUI();
+}
+
+/** "Select" on a set's header; while selecting, all / none of that set. */
+function setSelectButton(set) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pill-btn set-select";
+  b.textContent = "Select";
+  b.addEventListener("click", () => {
+    if (!setsUI.selecting) return startSelect(null);
+    const all = set.songs.every((x) => setsUI.selecting.has(x.id));
+    for (const x of set.songs) {
+      if (all) setsUI.selecting.delete(x.id);
+      else setsUI.selecting.add(x.id);
+    }
+    setsUI.armed = null;
+    syncSelectUI();
+  });
+  return b;
+}
+
+/** Makes a finished card selectable: its controls go inert and the whole card toggles. */
+function makeSelectable(li, song) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "song-check";
+  box.setAttribute("aria-label", "Select " + song.title);
+  li.classList.add("selectable");
+  const top = li.querySelector(".song-top");
+  for (const el of li.children) if (el !== top) el.inert = true;
+  for (const el of top.children) el.inert = true;
+  top.querySelector(".drag-handle").replaceWith(box);
+  li.addEventListener("click", (e) => {
+    if (Date.now() - selectHeldAt < 400) {
+      if (e.target === box) e.preventDefault();
+      return;
+    }
+    toggleSelected(song.id, e.shiftKey);
+  });
+  li.addEventListener("mousedown", (e) => {
+    if (e.shiftKey) e.preventDefault(); // no text selection on a range click
+  });
+}
+
+// Long press (touch) or Ctrl/Cmd+click (mouse) on a card starts selecting it.
+const SELECT_IGNORE = "input, select, button, .drag-handle, .chip-wrap";
+let pressTimer = 0;
+let pressAt = null;
+
+function cancelPress() {
+  clearTimeout(pressTimer);
+  pressAt = null;
+}
+
+setEls.sections.addEventListener("pointerdown", (e) => {
+  cancelPress();
+  const li = e.target.closest(".song.song-view");
+  if (!li || setsUI.selecting || e.pointerType === "mouse" || e.target.closest(SELECT_IGNORE)) return;
+  pressAt = { x: e.clientX, y: e.clientY };
+  const id = li.dataset.songId;
+  pressTimer = setTimeout(() => {
+    pressAt = null;
+    startSelect(id);
+    // The finger may stay down a while: ignore clicks until just after it lifts.
+    selectHeldAt = Infinity;
+    const up = () => {
+      selectHeldAt = Date.now();
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }, 450);
+});
+window.addEventListener("pointermove", (e) => {
+  if (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 10) cancelPress();
+});
+window.addEventListener("pointerup", cancelPress);
+window.addEventListener("pointercancel", cancelPress);
+setEls.sections.addEventListener("scroll", cancelPress);
+setEls.sections.addEventListener("click", (e) => {
+  const li = e.target.closest(".song.song-view");
+  if (li && !setsUI.selecting && (e.ctrlKey || e.metaKey) && !e.target.closest(SELECT_IGNORE)) startSelect(li.dataset.songId);
+}, true);
+
+// --- Undo ---
+
+let undoSnapshot = null;
+let undoTimer = 0;
+
+/** What a bulk action may need to put back: each program's sets and song order (same objects). */
+function snapshotSets(progs) {
+  return [...new Set(progs)].map((prog) => ({ prog, sets: prog.sets.map((set) => ({ set, name: set.name, songs: [...set.songs] })) }));
+}
+
+/**
+ * Any later change (here or from another device) also ends the chance to
+ * undo: putting the old order back would overwrite it.
+ */
+function hideUndo() {
+  clearTimeout(undoTimer);
+  undoSnapshot = null;
+  selEls.undo.hidden = true;
+}
+
+function offerUndo(text, snapshot) {
+  hideUndo();
+  undoSnapshot = snapshot;
+  selEls.undoText.textContent = text;
+  selEls.undo.hidden = false;
+  undoTimer = setTimeout(hideUndo, UNDO_MS);
+}
+
+selEls.undoBtn.addEventListener("click", () => {
+  const snapshot = undoSnapshot;
+  hideUndo();
+  if (!snapshot) return;
+  for (const { prog, sets } of snapshot) {
+    prog.sets = sets.map(({ set, name, songs }) => Object.assign(set, { name, songs }));
+  }
+  saveSets();
+  renderSets();
+});
+
+// --- Actions ---
+
+/** The selected songs in playing order. */
+function selectedSongs() {
+  return activeProgram().sets.flatMap((s) => s.songs.filter((x) => setsUI.selecting.has(x.id)));
+}
+
+function takeSelected(prog) {
+  for (const s of prog.sets) s.songs = s.songs.filter((x) => !setsUI.selecting.has(x.id));
+}
+
+/** Moves or copies the selection to the end of `set` (null: a new set) of `prog`. */
+function bulkTo(prog, set) {
+  const songs = selectedSongs();
+  if (!songs.length) return;
+  const from = activeProgram();
+  const snapshot = snapshotSets([from, prog]);
+  if (!set) {
+    set = newSet(prog.sets.length + 1);
+    prog.sets.push(set);
+  }
+  if (destMode === "move") {
+    takeSelected(from);
+    set.songs.push(...songs);
+  } else {
+    set.songs.push(...songs.map((x) => ({ ...JSON.parse(JSON.stringify(x)), id: newId() })));
+  }
+  saveSets();
+  endSelect(false); // may drop an emptied set and renumber the rest: read the name after
+  const where = (prog === from ? "" : (prog.name || "Untitled program") + " · ") + set.name;
+  offerUndo((destMode === "move" ? "Moved " : "Copied ") + plural(songs.length, "song") + " to " + where, snapshot);
+}
+
+selEls.del.addEventListener("click", () => {
+  if (setsUI.armed !== "selection") {
+    setsUI.armed = "selection";
+    syncSelectUI();
+    return;
+  }
+  const songs = selectedSongs();
+  const prog = activeProgram();
+  const snapshot = snapshotSets([prog]);
+  for (const song of songs) if (metroPlaying(song)) metroStop();
+  takeSelected(prog);
+  saveSets();
+  endSelect(false);
+  offerUndo("Deleted " + plural(songs.length, "song"), snapshot);
+});
+
+// --- Where to: a set of this program or another one ---
+
+function openDest(mode) {
+  if (!setsUI.selecting || !setsUI.selecting.size) return;
+  destMode = mode;
+  setsUI.armed = null;
+  syncSelectUI();
+  selEls.panelTitle.textContent = (mode === "move" ? "Move " : "Copy ") + plural(setsUI.selecting.size, "song") + " to";
+  selEls.panelProg.innerHTML = "";
+  for (const p of progData.programs) {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = p.name || "Untitled program";
+    selEls.panelProg.appendChild(opt);
+  }
+  selEls.panelProg.value = activeProgram().id;
+  selEls.panelProg.hidden = progData.programs.length < 2;
+  renderDest();
+  selEls.panel.hidden = false;
+}
+
+function renderDest() {
+  const prog = progData.programs.find((p) => p.id === selEls.panelProg.value) || activeProgram();
+  const picked = selectedSongs();
+  selEls.panelList.innerHTML = "";
+  const add = (name, note, disabled, set) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "dest-item";
+    const n = document.createElement("span");
+    n.className = "dest-name";
+    n.textContent = name;
+    const m = document.createElement("span");
+    m.className = "dest-note";
+    m.textContent = note;
+    b.append(n, m);
+    b.disabled = disabled;
+    b.addEventListener("click", () => bulkTo(prog, set));
+    selEls.panelList.appendChild(b);
+  };
+  for (const set of prog.sets) {
+    const here = destMode === "move" && picked.every((x) => set.songs.includes(x));
+    add(set.name, here ? "already here" : plural(set.songs.length, "song"), here, set);
+  }
+  add("+ New set", "", false, null);
+}
+
+function closeDest() {
+  selEls.panel.hidden = true;
+}
+
+selEls.move.addEventListener("click", () => openDest("move"));
+selEls.copy.addEventListener("click", () => openDest("copy"));
+selEls.close.addEventListener("click", () => endSelect(false));
+selEls.panelClose.addEventListener("click", closeDest);
+selEls.panelProg.addEventListener("change", renderDest);
+selEls.panel.addEventListener("click", (e) => {
+  if (e.target === selEls.panel) closeDest(); // tap outside the panel
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !setsUI.selecting) return;
+  if (!selEls.panel.hidden) closeDest();
+  else endSelect(false);
+});
+
+// ---------- Fit set: a whole set on one screen ----------
+//
+// Each set is measured on its own: if its normal cards fit, they stay; if
+// not, its songs become one-line rows (wide screens) or two-line rows that
+// open on a tap (phones), just tall enough to share the space. The rows are
+// the same cards restyled (see style.css), so nothing is lost.
+
+const SETS_FIT_STORAGE = "tonic.fitSet";
+const FIT_DESK = window.matchMedia("(min-width: 1000px) and (min-height: 500px) and (orientation: landscape)"); // matches style.css
+const FIT_GAP = 3;
+const FIT_ROW = { desk: [28, 44], phone: [30, 52] }; // smallest and largest row height
+const fitBtn = document.getElementById("set-fit");
+let fitOn = true;
+try {
+  fitOn = localStorage.getItem(SETS_FIT_STORAGE) !== "0";
+} catch (e) {
+  /* ignore */
+}
+
+function fitSets() {
+  const on = fitOn && !setsUI.editing;
+  fitBtn.hidden = setsUI.editing;
+  fitBtn.setAttribute("aria-pressed", fitOn ? "true" : "false");
+  document.body.classList.toggle("fit-sets", on);
+  const box = setEls.sections;
+  if (!box.clientHeight) return; // Sets view hidden: measured when it's shown
+  const [min, max] = FIT_ROW[FIT_DESK.matches ? "desk" : "phone"];
+  for (const block of box.querySelectorAll(".set-block")) {
+    block.classList.remove("fit");
+    const n = block.querySelectorAll(".song").length;
+    if (on && n) {
+      const open = block.querySelector(".song.open");
+      const list = block.querySelector(".song-list");
+      const above = list.getBoundingClientRect().top - block.getBoundingClientRect().top + 2; // set header; jumps stop 2px short
+      if (above + list.offsetHeight > box.clientHeight) {
+        const row = Math.max(min, Math.min(max, Math.floor((box.clientHeight - above - 2) / n) - FIT_GAP));
+        block.style.setProperty("--row", row + "px");
+        block.classList.toggle("tall", row >= 44); // room for the note on a third line
+        block.classList.add("fit");
+      } else if (open) {
+        open.classList.remove("open");
+      }
+    }
+    const tap = block.classList.contains("fit") && !FIT_DESK.matches && !setsUI.selecting;
+    for (const title of block.querySelectorAll(".song-title")) {
+      if (tap) {
+        title.tabIndex = 0;
+        title.setAttribute("role", "button");
+        title.setAttribute("aria-expanded", title.closest(".song").classList.contains("open") ? "true" : "false");
+      } else {
+        title.removeAttribute("tabindex");
+        title.removeAttribute("role");
+        title.removeAttribute("aria-expanded");
+      }
+    }
+  }
+}
+
+/** Phones: opens a row into its full card (one at a time), or closes it again. */
+function toggleOpenSong(li) {
+  const open = !li.classList.contains("open");
+  for (const x of setEls.sections.querySelectorAll(".song.open")) {
+    x.classList.remove("open");
+    x.querySelector(".song-title").setAttribute("aria-expanded", "false");
+  }
+  setsUI.openSong = open ? li.dataset.songId : null;
+  if (!open) return;
+  li.classList.add("open");
+  li.querySelector(".song-title").setAttribute("aria-expanded", "true");
+  li.scrollIntoView({ block: "nearest" });
+}
+
+function foldable(target) {
+  const li = target.closest(".set-block.fit .song.song-view");
+  return li && !setsUI.selecting && !FIT_DESK.matches ? li : null;
+}
+
+setEls.sections.addEventListener("click", (e) => {
+  const li = foldable(e.target);
+  if (!li || e.ctrlKey || e.metaKey || e.target.closest(SELECT_IGNORE)) return;
+  // An open card closes from its title row; its chords are easy to hit by mistake.
+  if (li.classList.contains("open") && !e.target.closest(".song-top")) return;
+  toggleOpenSong(li);
+});
+setEls.sections.addEventListener("keydown", (e) => {
+  if ((e.key !== "Enter" && e.key !== " ") || !e.target.classList.contains("song-title")) return;
+  const li = foldable(e.target);
+  if (!li) return;
+  e.preventDefault();
+  toggleOpenSong(li);
+});
+
+fitBtn.addEventListener("click", () => {
+  fitOn = !fitOn;
+  try {
+    localStorage.setItem(SETS_FIT_STORAGE, fitOn ? "1" : "0");
+  } catch (e) {
+    /* ignore */
+  }
+  // Stay on the set being looked at.
+  const chip = setJumps.querySelector(".active");
+  fitSets();
+  const block = chip && setEls.sections.querySelector('.set-block[data-set-id="' + chip.dataset.setId + '"]');
+  if (block) setEls.sections.scrollTop += block.getBoundingClientRect().top - setEls.sections.getBoundingClientRect().top - 2;
+  syncActiveJump();
+});
+window.addEventListener("resize", () => {
+  if (!songDrag && !setDrag) fitSets();
+});
+
+// ---------- Reorder sets ----------
+//
+// Drag a set by the grip on its header: the sets fold down to their headers
+// while dragging so they're easy to move past each other. Edit mode has
+// up/down buttons as well.
+
+let setDrag = null;
+
+/** Saves a new order for the program's sets, with Undo. */
+function reorderSets(prog, sets) {
+  if (sets.length !== prog.sets.length || sets.every((s, i) => s === prog.sets[i])) return false;
+  const snapshot = snapshotSets([prog]);
+  prog.sets = sets;
+  saveSets();
+  renderSets(); // renumbers default "Set N" names
+  offerUndo("Set order changed", snapshot);
+  return true;
+}
+
+function moveSet(prog, si, delta) {
+  const sets = [...prog.sets];
+  const [set] = sets.splice(si, 1);
+  sets.splice(si + delta, 0, set);
+  if (reorderSets(prog, sets)) scrollToSet(set.id);
+}
+
+function startSetDrag(e, block) {
+  if (setDrag || songDrag || (e.pointerType === "mouse" && e.button !== 0)) return;
+  e.preventDefault();
+  setDrag = { block, pointerId: e.pointerId, startY: e.clientY, y: e.clientY, grabY: e.clientY - block.getBoundingClientRect().top, raf: 0, on: false };
+  window.addEventListener("pointermove", onSetDragMove, { passive: false });
+  window.addEventListener("pointerup", endSetDrag);
+  window.addEventListener("pointercancel", endSetDrag);
+}
+
+function onSetDragMove(e) {
+  if (!setDrag || e.pointerId !== setDrag.pointerId) return;
+  e.preventDefault();
+  setDrag.y = e.clientY;
+  if (setDrag.on || Math.abs(e.clientY - setDrag.startY) < 5) return;
+  setDrag.on = true;
+  setEls.sections.classList.add("drag-active", "sets-reorder");
+  setDrag.block.classList.add("dragging");
+  setDrag.raf = requestAnimationFrame(setDragFrame);
+}
+
+function setDragFrame() {
+  if (!setDrag) return;
+  const { block, y, grabY } = setDrag;
+  const box = setEls.sections.getBoundingClientRect();
+  const edge = 40;
+  if (y < box.top + edge) setEls.sections.scrollTop -= 6;
+  else if (y > box.bottom - edge) setEls.sections.scrollTop += 6;
+
+  const others = [...setEls.sections.querySelectorAll(".set-block")].filter((b) => b !== block);
+  const before = others.find((b) => {
+    const r = b.getBoundingClientRect();
+    return y < r.top + r.height / 2;
+  });
+  const next = before || others[others.length - 1].nextElementSibling;
+  if (next !== block && block.nextElementSibling !== next) setEls.sections.insertBefore(block, next);
+  block.style.transform = "";
+  block.style.transform = "translateY(" + (y - grabY - block.getBoundingClientRect().top) + "px)";
+  setDrag.raf = requestAnimationFrame(setDragFrame);
+}
+
+function endSetDrag(e) {
+  if (!setDrag || e.pointerId !== setDrag.pointerId) return;
+  const { block, on, raf } = setDrag;
+  cancelAnimationFrame(raf);
+  window.removeEventListener("pointermove", onSetDragMove);
+  window.removeEventListener("pointerup", endSetDrag);
+  window.removeEventListener("pointercancel", endSetDrag);
+  setDrag = null;
+  if (!on) return;
+  block.classList.remove("dragging");
+  block.style.transform = "";
+  const prog = activeProgram();
+  const ids = [...setEls.sections.querySelectorAll(".set-block")].map((b) => b.dataset.setId);
+  setEls.sections.classList.remove("drag-active", "sets-reorder");
+  const sets = ids.map((id) => prog.sets.find((s) => s.id === id)).filter(Boolean);
+  // A cancelled drag (or one that changed nothing) goes back to how it was.
+  if (e.type === "pointercancel" || !reorderSets(prog, sets)) renderSets();
+  scrollToSet(block.dataset.setId);
+}
+
+/** The grip on a set's header. */
+function setGrip(sec) {
+  const grip = document.createElement("span");
+  grip.className = "drag-handle set-grip";
+  grip.title = "Drag to reorder sets";
+  grip.setAttribute("aria-hidden", "true");
+  grip.addEventListener("pointerdown", (e) => startSetDrag(e, sec));
+  return grip;
 }
 
 // ---------- Drag to reorder songs ----------
@@ -2987,8 +3606,8 @@ function chordBadge(chord, key, plan) {
 /**
  * Builds a song's chord sheet (in the song's current key) into `container`.
  * Lines are grouped into blocks - a stanza, or a [Section] label with the
- * stanza under it - so the wide multi-column layout and printing never split
- * one. `interactive` makes chords tappable (edit in place).
+ * stanza under it - so printing never splits one (the wide multi-column
+ * layout may, between lines, rather than leave a hole at the end of a page). `interactive` makes chords tappable (edit in place).
  */
 function buildSheet(container, song, interactive) {
   const key = song.key;
@@ -3004,12 +3623,19 @@ function buildSheet(container, song, interactive) {
   for (const line of parseSheet(song.sheet.text)) {
     const div = document.createElement("div");
     if (line.type === "blank") {
+      if (afterLabel) continue; // a label keeps its stanza close, however many blank lines were pasted
       div.className = "sheet-blank";
       if (block) block.appendChild(div);
-      if (!afterLabel) block = null; // the next stanza starts a new block (a label keeps its stanza)
+      block = null; // the next stanza starts a new block
       continue;
     }
     if (line.type === "label") {
+      if (afterLabel) {
+        // The label before stands alone ("[Chorus]" as a reminder): space after it.
+        const gap = document.createElement("div");
+        gap.className = "sheet-blank";
+        block.appendChild(gap);
+      }
       newBlock();
       div.className = "sheet-label";
       div.textContent = line.text;
@@ -3449,6 +4075,88 @@ function sheetWide() {
   return WIDE_SHEET.matches;
 }
 
+// Wide screens: how many pages (columns) to show side by side. 0 = Auto, the
+// default: as few as hold the whole song, up to SHEET_PAGES_MAX. A choice for this screen, so it's kept on this device
+// rather than with the song.
+const SHEET_PAGES_STORAGE = "tonic.sheetPageCount";
+const SHEET_PAGES_MAX = 4;
+const SHEET_PAGE_EM = 20; // text width of a page; the font is sized so this fills it
+const SHEET_GAP_EM = 2.2; // column-gap of #sheet-body
+const SHEET_PAGES_FONT_MAX = 32; // one page on a big monitor needn't get any larger
+const sheetPagesEl = document.getElementById("sheet-pages");
+let sheetPages = loadSheetPages();
+
+function loadSheetPages() {
+  try {
+    const n = Number(localStorage.getItem(SHEET_PAGES_STORAGE));
+    return Number.isInteger(n) && n >= 1 && n <= SHEET_PAGES_MAX ? n : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/** The font size at which n pages exactly fill the sheet's width. */
+function sheetPagesFont(n) {
+  const b = sheetEls.body;
+  const cs = getComputedStyle(b);
+  const inner = b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  return inner / (n * SHEET_PAGE_EM + (n - 1) * SHEET_GAP_EM);
+}
+
+/** Shrinks the text from max until the sheet fits without turning (or SHEET_FONT_MIN is reached). */
+function shrinkSheetToFit(max) {
+  const b = sheetEls.body;
+  b.style.fontSize = max + "px";
+  if (!sheetOverflows()) return;
+  let lo = SHEET_FONT_MIN;
+  let hi = max;
+  for (let k = 0; k < 8; k++) {
+    const mid = (lo + hi) / 2;
+    b.style.fontSize = mid + "px";
+    if (sheetOverflows()) hi = mid;
+    else lo = mid;
+  }
+  b.style.fontSize = lo + "px";
+}
+
+/**
+ * Lays the sheet out in the chosen number of pages and sizes the text to
+ * match. A window too narrow for that many at a readable size shows as many
+ * as it can, and the choice comes back when there's room again.
+ */
+function applySheetPages() {
+  const b = sheetEls.body;
+  b.style.columns = "";
+  b.style.fontSize = "";
+  const roomy = (n) => n === 1 || sheetPagesFont(n) >= SHEET_FONT_MIN;
+  const auto = !sheetPages;
+  let n = 0;
+  if (sheetWide() && b.clientWidth) {
+    const font = (k) => Math.min(sheetPagesFont(k), SHEET_PAGES_FONT_MAX);
+    const layOut = (k) => {
+      b.style.columns = "auto " + k;
+      b.style.fontSize = font(k) + "px";
+    };
+    let most = sheetPages || SHEET_PAGES_MAX;
+    while (most > 1 && !roomy(most)) most--;
+    n = auto ? 1 : most;
+    layOut(n);
+    while (n < most && sheetOverflows()) layOut(++n);
+    // Too long even for the most pages: smaller text, so there's nothing to turn.
+    if (auto) {
+      shrinkSheetToFit(font(n));
+      // Needs turning even so: then keep the text comfortable instead.
+      if (sheetOverflows()) layOut(n);
+    }
+  }
+  for (const btn of sheetPagesEl.querySelectorAll("button")) {
+    const v = Number(btn.dataset.pages);
+    btn.setAttribute("aria-pressed", v === (auto ? 0 : n) ? "true" : "false");
+    btn.disabled = v > 1 && !roomy(v);
+    btn.title = btn.disabled ? "The window is too narrow for " + v + " pages" : "";
+  }
+}
+
 /** Lines kept from the previous screen when turning a page, so you don't lose your place. */
 function sheetOverlap() {
   return Math.round(parseFloat(getComputedStyle(sheetEls.body).fontSize) * 1.45 * 2);
@@ -3460,7 +4168,7 @@ function sheetColumns() {
   const cs = getComputedStyle(b);
   const gap = parseFloat(cs.columnGap) || 0;
   const inner = b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const first = b.querySelector(".sheet-block");
+  const first = b.querySelector(".sheet-label, .sheet-line"); // not a block: those can span columns
   const col = (first ? first.getBoundingClientRect().width : inner) + gap;
   return { col, cols: Math.max(1, Math.round((inner + gap) / col)) };
 }
@@ -3500,22 +4208,11 @@ function applySheetFit() {
   const fit = !!(song && song.sheet && song.sheet.fit);
   sheetFitBtn.setAttribute("aria-pressed", fit ? "true" : "false");
   sheetFitBtn.classList.toggle("on", fit);
-  b.style.fontSize = "";
+  applySheetPages();
   if (fit && b.clientHeight) {
     const base = parseFloat(getComputedStyle(b).fontSize);
     const max = sheetWide() ? base * SHEET_FONT_GROW : base;
-    b.style.fontSize = max + "px";
-    if (sheetOverflows()) {
-      let lo = SHEET_FONT_MIN;
-      let hi = max;
-      for (let k = 0; k < 8; k++) {
-        const mid = (lo + hi) / 2;
-        b.style.fontSize = mid + "px";
-        if (sheetOverflows()) hi = mid;
-        else lo = mid;
-      }
-      b.style.fontSize = lo + "px";
-    }
+    shrinkSheetToFit(max);
   }
   if (sheetWide()) {
     // Keep the view on a column boundary after the layout changed.
@@ -3583,6 +4280,26 @@ sheetFitBtn.addEventListener("click", () => {
   sheet.fit = !sheet.fit;
   saveSets();
   applySheetFit();
+});
+sheetPagesEl.addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const b = sheetEls.body;
+  const left = b.getBoundingClientRect().left;
+  // Stay at the same place in the song: the first line still in view.
+  const anchor = [...b.querySelectorAll(".sheet-label, .sheet-line")].find((el) => el.getBoundingClientRect().right > left + 2);
+  const atStart = b.scrollLeft < 2;
+  sheetPages = Number(btn.dataset.pages);
+  try {
+    localStorage.setItem(SHEET_PAGES_STORAGE, String(sheetPages));
+  } catch (e) {
+    /* ignore */
+  }
+  applySheetFit();
+  b.scrollLeft = atStart || !anchor ? 0 : b.scrollLeft + anchor.getBoundingClientRect().left - left;
+  updateSheetPage();
+  // After a mouse click, hand the arrow keys and pedals back to page turning.
+  if (e.detail) btn.blur();
 });
 window.addEventListener("resize", () => {
   if (!sheetEls.root.hidden && !sheetUI.editing) applySheetFit();
@@ -4339,6 +5056,8 @@ function syncMerge() {
 
 /** Points open screens at the freshly merged data. */
 function syncRefreshUI() {
+  hideUndo();
+  closeDest(); // its sets may have just changed
   if (!sheetEls.root.hidden && sheetUI.song) {
     let found = null;
     for (const prog of progData.programs) {

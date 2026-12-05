@@ -27,6 +27,7 @@
         <button type="button" class="tab" role="tab" aria-selected="false" data-view="file" id="tab-file">File</button>
         <button type="button" class="tab" role="tab" aria-selected="false" data-view="sets" id="tab-sets">Sets</button>
         <button type="button" class="tab" role="tab" aria-selected="false" data-view="tuner" id="tab-tuner">Tools</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-view="learn" id="tab-learn">Learn</button>
       </nav>
     </header>
 
@@ -94,6 +95,9 @@
           </div>
         </div>
       </section>
+      <section class="view" id="view-learn" role="tabpanel" aria-labelledby="tab-learn" hidden>
+        <div class="learn" id="learn"></div>
+      </section>
       <section class="view" id="view-sets" role="tabpanel" aria-labelledby="tab-sets" hidden>
         <div class="sets">
           <div class="sets-head">
@@ -101,6 +105,14 @@
             <input class="set-picker-input" id="program-name-input" type="text" maxlength="60" aria-label="Program name" hidden />
             <button type="button" class="pill-btn" id="program-edit" aria-pressed="false">Edit</button>
             <button type="button" class="pill-btn" id="program-new">+ Program</button>
+          </div>
+          <!-- Replaces the row above while songs are being selected. -->
+          <div class="select-bar" id="select-bar" role="toolbar" aria-label="Selected songs" hidden>
+            <button type="button" class="icon-btn" id="select-close" aria-label="Stop selecting">✕</button>
+            <span class="select-count" id="select-count" aria-live="polite"></span>
+            <button type="button" class="pill-btn" id="select-move">Move</button>
+            <button type="button" class="pill-btn" id="select-copy">Copy</button>
+            <button type="button" class="pill-btn danger" id="select-delete">Delete</button>
           </div>
           <div class="program-menu" id="program-menu" hidden>
             <div class="program-menu-tools">
@@ -119,10 +131,16 @@
             <button type="button" class="pill-btn small" id="set-add-top">+ Set</button>
             <nav class="set-jumps" id="set-jumps" aria-label="Jump to set"></nav>
             <button type="button" class="pill-btn danger" id="program-delete" hidden>Delete program</button>
+            <button type="button" class="pill-btn small" id="set-fit" aria-pressed="true" aria-label="Fit set: show a whole set on one screen" title="Show a whole set on one screen">Fit</button>
             <button type="button" class="pill-btn small level-cycle" id="set-level" aria-label="Chords shown per song (tap to change)"></button>
           </div>
 
           <div class="set-sections" id="set-sections"></div>
+
+          <div class="undo-bar" id="undo-bar" role="status" hidden>
+            <span class="undo-text" id="undo-text"></span>
+            <button type="button" class="pill-btn" id="undo-btn">Undo</button>
+          </div>
 
           <form class="song-add" id="song-add">
             <input class="song-add-title" id="song-add-title" type="text" maxlength="80" placeholder="Song title" aria-label="Song title" autocomplete="off" />
@@ -161,6 +179,14 @@
       </div>
       <div class="sheet-foot" id="sheet-foot">
         <button type="button" class="pill-btn" id="sheet-fit" aria-pressed="false">Fit to screen</button>
+        <div class="sheet-pages" id="sheet-pages" role="group" aria-label="Pages side by side">
+          <span class="sheet-pages-label">Pages</span>
+          <button type="button" class="pill-btn small" data-pages="0" aria-pressed="true">Auto</button>
+          <button type="button" class="pill-btn small" data-pages="1" aria-label="1 page" aria-pressed="false">1</button>
+          <button type="button" class="pill-btn small" data-pages="2" aria-label="2 pages" aria-pressed="false">2</button>
+          <button type="button" class="pill-btn small" data-pages="3" aria-label="3 pages" aria-pressed="false">3</button>
+          <button type="button" class="pill-btn small" data-pages="4" aria-label="4 pages" aria-pressed="false">4</button>
+        </div>
         <span class="sheet-page" id="sheet-page" aria-live="polite"></span>
         <div class="sheet-tempo" id="sheet-tempo"></div>
         <button type="button" class="pill-btn" id="sheet-edit">Edit sheet</button>
@@ -336,6 +362,18 @@
 
   <!-- Filled in just before printing a set list / songbook (see style.css @media print). -->
   <!-- Tempo for one song: BPM, tap tempo, time signature, metronome. -->
+  <!-- Where to move / copy the selected songs. -->
+  <div class="tempo-backdrop" id="dest" hidden>
+    <div class="tempo-panel" role="dialog" aria-labelledby="dest-title">
+      <div class="chord-edit-head">
+        <span class="chord-edit-title" id="dest-title"></span>
+        <button type="button" class="icon-btn" id="dest-close" aria-label="Close">✕</button>
+      </div>
+      <select class="set-picker dest-program" id="dest-program" aria-label="Program"></select>
+      <div class="dest-list" id="dest-list"></div>
+    </div>
+  </div>
+
   <div class="tempo-backdrop" id="tempo" hidden>
     <div class="tempo-panel" role="dialog" aria-labelledby="tempo-title">
       <div class="chord-edit-head">

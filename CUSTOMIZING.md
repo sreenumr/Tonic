@@ -12,6 +12,7 @@ architecture, see `Instructions.md`; for day-to-day run commands, see
 assets/web/index.html      Page structure/markup
 assets/web/style.css       ALL visual styling: colors, fonts, spacing, motion
 assets/web/app.js          Frontend behavior: rendering results, mic/file panels
+assets/web/learn.js        Learn tab: theory lessons, piano/fretboard diagrams, sounds
 assets/web/manifest.json   PWA name/icons/theme color
 assets/web/sw.js           Offline caching (service worker); bump its cache name on UI changes
 assets/web/sync-config.json  Firebase keys for cloud sync (gitignored; see SYNC.md)
