@@ -118,7 +118,10 @@ function flatsFor(root, minor) {
 
 /** A pitch's letter name, spelled for the key (B♭ in F major, A♯ in B major). */
 function letter(pc, ctx = {}) {
-  return (flatsFor(ctx.root || 0, ctx.minor) ? FLATS : SHARPS)[mod12(pc)];
+  // ctx.spell: a major key to spell from instead of the song's key (a 7th
+  // chord's notes come from the key a 5th below it: C7 has B♭, from F major).
+  const flats = ctx.spell !== undefined ? flatsFor(ctx.spell, false) : flatsFor(ctx.root || 0, ctx.minor);
+  return (flats ? FLATS : SHARPS)[mod12(pc)];
 }
 
 /** A key's own name, the way it's usually written (B♭ major, F♯ minor). */
@@ -467,6 +470,259 @@ function chordName(pc, q, ctx) {
   return letter(pc, ctx) + (q === "maj" ? "" : q === "min" ? "m" : q === "dim" ? "°" : q);
 }
 
+// Progressions are scale degrees (0 = I). A string "d7" is that degree as a
+// dominant 7th chord, as the blues uses them.
+const PROGS = [
+  {
+    id: "1451",
+    name: "I – IV – V – I",
+    steps: [0, 3, 4, 0],
+    about: "The most basic progression there is: home, a step away, the most tension, home again. Folk songs, hymns and early rock and roll are built on it.",
+  },
+  {
+    id: "1564",
+    name: "I – V – vi – IV",
+    steps: [0, 4, 5, 3],
+    about: "The four chords behind a huge share of modern pop. It loops endlessly without ever feeling stuck.",
+  },
+  {
+    id: "6415",
+    name: "vi – IV – I – V",
+    steps: [5, 3, 0, 4],
+    about: "The same four chords, starting on vi. The song is still in the major key, but starting on the minor chord makes it sound more wistful.",
+  },
+  {
+    id: "1645",
+    name: "I – vi – IV – V",
+    steps: [0, 5, 3, 4],
+    about: "The \"50s progression\" of doo-wop and old ballads. The V at the end leads straight back to I, so it repeats naturally.",
+  },
+  {
+    id: "251",
+    name: "ii – V – I",
+    steps: [1, 4, 0, 0],
+    about: "The core move of jazz, and common everywhere else too: each chord's root is a 5th above the next, so it pulls strongly home. Jazz players usually add 7ths (ii7 – V7 – Imaj7).",
+  },
+  {
+    id: "blues",
+    name: "12-bar blues",
+    steps: ["0 7", "0 7", "0 7", "0 7", "3 7", "3 7", "0 7", "0 7", "4 7", "3 7", "0 7", "4 7"],
+    about: "Twelve bars using just I, IV and V, all played as 7th chords: four bars of I, two of IV, two of I, then V, IV, I and a V that turns it around to the top. Blues, rock and roll and a lot of jazz use this shape.",
+  },
+];
+
+// Each cadence is a short phrase; the last two chords are the cadence.
+const CADENCES = [
+  {
+    id: "auth",
+    name: "Authentic",
+    steps: [0, 3, 4, 0],
+    about: "<b>V to I.</b> The strongest ending: the tension of V resolves home. Most songs end this way.",
+  },
+  {
+    id: "plagal",
+    name: "Plagal",
+    steps: [0, 4, 3, 0],
+    about: "<b>IV to I.</b> The \"Amen\" at the end of hymns. Gentler and more settled than V to I.",
+  },
+  {
+    id: "half",
+    name: "Half",
+    steps: [0, 3, 0, 4],
+    about: "<b>Ending on V.</b> It sounds like a comma or a question: unfinished, waiting for the answer. Verses often end this way so the chorus can resolve it.",
+  },
+  {
+    id: "deceptive",
+    name: "Deceptive",
+    steps: [0, 3, 4, 5],
+    about: "<b>V to vi.</b> You expect home and get the minor chord instead. A surprise that keeps the song going.",
+  },
+];
+
+/** A progression's chords in a key: { pc, pcs, roman, name }. */
+function progChords(root, steps, ctx) {
+  const dia = diatonic(root, false);
+  return steps.map((s) => {
+    const seventh = typeof s === "string";
+    const d = dia[seventh ? parseInt(s, 10) : s];
+    if (!seventh) return { pc: d.pc, pcs: d.pcs, roman: d.roman, name: chordName(d.pc, d.q, ctx) };
+    return {
+      pc: d.pc,
+      pcs: [0, 4, 7, 10].map((iv) => mod12(d.pc + iv)),
+      roman: d.roman.toUpperCase() + "7",
+      name: letter(d.pc, ctx) + "7",
+      ctx: { ...ctx, spell: mod12(d.pc + 5) },
+    };
+  });
+}
+
+/** A chord with its root an octave below in the bass. */
+function playChordFull(c, when = 0) {
+  const r = baseMidi(c.pc);
+  playNote(r - 12, when);
+  c.pcs.forEach((pc, i) => playNote(r + mod12(pc - c.pc), when + 0.02 + i * 0.03));
+}
+
+/** A row of chord boxes; tap one to hear it (and pick it, if onPick). */
+function progRow(chords, cls, pick, onPick, cadence) {
+  const row = el("div", "learn-prog " + cls + (chords.length > 4 ? " long" : ""));
+  chords.forEach((c, i) => {
+    const b = el(
+      "button",
+      "learn-degree" + (i === pick ? " on" : "") + (cadence && i >= chords.length - 2 ? " cad" : "")
+    );
+    b.type = "button";
+    b.dataset.i = i;
+    b.innerHTML = "<span>" + c.roman + "</span><b>" + c.name + "</b>";
+    b.addEventListener("click", () => {
+      playChordFull(c);
+      if (onPick) onPick(i);
+    });
+    row.appendChild(b);
+  });
+  return row;
+}
+
+/** Plays chords one per beat, lighting each box in turn. */
+function playProg(chords, cls, gap) {
+  const light = (i) => {
+    for (const b of document.querySelectorAll(".learn-prog." + cls + " .learn-degree")) {
+      b.classList.toggle("now", Number(b.dataset.i) === i);
+    }
+  };
+  chords.forEach((c, i) => {
+    playChordFull(c, i * gap);
+    setTimeout(() => light(i), i * gap * 1000);
+  });
+  setTimeout(() => light(-1), chords.length * gap * 1000 + 300);
+  return chords.length * gap + 0.9;
+}
+
+// ---------- Rhythm ----------
+
+// groups: beats per group; the first beat of each group is stressed.
+const METERS = [
+  { id: "44", name: "4/4", groups: [4], count: "1 2 3 4", about: "Four beats in a bar, the strongest on 1. Most pop, rock and film songs are in 4/4." },
+  { id: "34", name: "3/4", groups: [3], count: "1 2 3", about: "Three beats in a bar: <b>ONE</b> two three. The waltz feel." },
+  {
+    id: "68",
+    name: "6/8",
+    groups: [3, 3],
+    fast: true,
+    count: "1 2 3 4 5 6",
+    about: "Six quick beats in two groups of three: <b>ONE</b> two three <b>FOUR</b> five six. It sways, like a lullaby; you'd tap your foot twice a bar, on 1 and 4.",
+  },
+  { id: "24", name: "2/4", groups: [2], count: "1 2", about: "Two beats: <b>ONE</b> two. A march." },
+];
+
+// marks: one per vibhag. "X" sam, a number for a tali (clap), "0" khali (wave).
+const TAALS = [
+  {
+    id: "dadra",
+    name: "Dadra",
+    groups: [3, 3],
+    marks: ["X", "0"],
+    bols: ["Dha", "Dhi", "Na", "Dha", "Ti", "Na"],
+    about: "6 matras in two vibhags of 3. Light and lilting, common in light classical songs, ghazals and bhajans; it feels much like 6/8.",
+  },
+  {
+    id: "keherwa",
+    name: "Keherwa",
+    groups: [4, 4],
+    marks: ["X", "0"],
+    bols: ["Dha", "Ge", "Na", "Ti", "Na", "Ka", "Dhi", "Na"],
+    about: "8 matras in two vibhags of 4. The everyday taal of film songs, bhajans and folk music; it lines up with 4/4.",
+  },
+  {
+    id: "rupak",
+    name: "Rupak",
+    groups: [3, 2, 2],
+    marks: ["0", "1", "2"],
+    bols: ["Tin", "Tin", "Na", "Dhi", "Na", "Dhi", "Na"],
+    about: "7 matras split 3 + 2 + 2. Unusually, its sam falls on a khali (a wave, not a clap), so the cycle starts softly.",
+  },
+  {
+    id: "teentaal",
+    name: "Teentaal",
+    groups: [4, 4, 4, 4],
+    marks: ["X", "2", "0", "3"],
+    bols: ["Dha", "Dhin", "Dhin", "Dha", "Dha", "Dhin", "Dhin", "Dha", "Dha", "Tin", "Tin", "Ta", "Ta", "Dhin", "Dhin", "Dha"],
+    about: "16 matras in four vibhags of 4: clap, clap, wave, clap. The most common taal of Hindustani classical music. Notice the bols: the khali section swaps the deep Dhin for the plain Tin.",
+  },
+];
+
+/** One click: level 3 = first beat, 2 = stressed, 1 = plain, 0 = khali (wave). */
+function click(when, level) {
+  const ctx = ac();
+  const t = ctx.currentTime + 0.03 + when;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.frequency.value = [520, 800, 1100, 1550][level];
+  o.type = level === 0 ? "triangle" : "sine";
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime([0.5, 0.35, 0.6, 0.9][level], t + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + (level === 0 ? 0.14 : 0.07));
+  o.connect(g).connect(audio.out);
+  o.start(t);
+  o.stop(t + 0.2);
+}
+
+/** The beats of a bar or cycle, grouped, with marks above and bols below. */
+function beatRow(cls, groups, marks, bols) {
+  const row = el("div", "learn-beats " + cls);
+  let n = 0;
+  groups.forEach((size, gi) => {
+    const grp = el("div", "learn-beat-group");
+    for (let i = 0; i < size; i++, n++) {
+      const b = el("div", "learn-beat" + (n === 0 ? " one" : i === 0 ? " stress" : ""));
+      b.dataset.beat = n;
+      const mark = i === 0 && marks ? marks[gi] : "";
+      b.innerHTML =
+        '<span class="learn-beat-mark">' +
+        mark +
+        "</span><span class=\"learn-beat-dot" +
+        (mark === "0" ? " khali" : "") +
+        '">' +
+        (n + 1) +
+        "</span>" +
+        (bols ? "<span class=\"learn-beat-bol\">" + bols[n] + "</span>" : "");
+      grp.appendChild(b);
+    }
+    row.appendChild(grp);
+  });
+  return row;
+}
+
+/** Clicks through `cycles` bars and lands back on beat 1; lights each beat. */
+function playBeats(cls, groups, levels, secs, cycles) {
+  const n = groups.reduce((a, b) => a + b, 0);
+  const total = n * cycles + 1;
+  const light = (k) => {
+    for (const b of document.querySelectorAll(".learn-beats." + cls + " .learn-beat")) {
+      b.classList.toggle("now", Number(b.dataset.beat) === k);
+    }
+  };
+  for (let i = 0; i < total; i++) {
+    click(i * secs, levels[i % n]);
+    setTimeout(() => light(i % n), i * secs * 1000 + 30);
+  }
+  setTimeout(() => light(-1), total * secs * 1000 + 250);
+  return total * secs + 0.4;
+}
+
+/** Click level per beat: first beat 3, start of each group 2, the rest 1. */
+function beatLevels(groups, marks) {
+  const levels = [];
+  groups.forEach((size, gi) => {
+    for (let i = 0; i < size; i++) {
+      if (i > 0) levels.push(1);
+      else if (marks && marks[gi] === "0") levels.push(0);
+      else levels.push(levels.length === 0 ? 3 : 2);
+    }
+  });
+  return levels;
+}
+
 /** Midis for a chord in close position from a root near the middle. */
 function chordMidis(rootPc, intervals) {
   const r = baseMidi(rootPc);
@@ -810,6 +1066,163 @@ const LESSONS = [
           "p",
           "learn-callout",
           "This is how Tonic's Sets work: a song's chord plan is stored as numbers, so when you change its key, every chord follows."
+        )
+      );
+    },
+  },
+  {
+    id: "progressions",
+    title: "Progressions and cadences",
+    blurb: "The chord patterns songs are built on, and how phrases end",
+    render(box, st, redraw) {
+      if (st.root === undefined) st.root = 7;
+      if (st.prog === undefined) st.prog = "1564";
+      if (st.pick === undefined) st.pick = 0;
+      if (st.cad === undefined) st.cad = "auth";
+      const ctx = { root: st.root };
+      const prog = PROGS.find((p) => p.id === st.prog);
+      const chords = progChords(st.root, prog.steps, ctx);
+      const pick = chords[Math.min(st.pick, chords.length - 1)];
+      const cad = CADENCES.find((c) => c.id === st.cad);
+      const cadChords = progChords(st.root, cad.steps, ctx);
+      box.append(
+        el("h3", "", "Chords that go somewhere"),
+        el(
+          "p",
+          "",
+          "A <b>progression</b> is the order a song moves through its chords. Each chord has a job: <b>I</b> is home, <b>V</b> is tension that wants to go home, and <b>IV</b> moves away without that pull. A handful of patterns turn up in thousands of songs. Pick one:"
+        ),
+        chips(
+          PROGS.map((p) => ({ value: p.id, label: p.name })),
+          st.prog,
+          (v) => {
+            st.prog = v;
+            st.pick = 0;
+            redraw();
+          },
+          "progs"
+        ),
+        rootPicker(st, redraw),
+        progRow(chords, "prog-main", st.pick, (i) => {
+          st.pick = i;
+          redraw();
+        }),
+        playBtn(" Play it", () => playProg(chords, "prog-main", prog.id === "blues" ? 0.75 : 1)),
+        el("p", "", prog.about),
+        el("p", "learn-callout chord-callout", "<span class='learn-chord'>" + pick.name + "</span> " + namesList(pick.pcs, pick.ctx || ctx)),
+        diagram({
+          ctx: pick.ctx || ctx,
+          marks: (m, pc) => (pick.pcs.includes(pc) ? { kind: pc === pick.pc ? "root" : "on" } : null),
+        }),
+        el("p", "learn-hint", "Tap a chord to hear it and see its notes."),
+        el("h3", "", "Cadences: how a phrase ends"),
+        el(
+          "p",
+          "",
+          "A <b>cadence</b> is the last two chords of a phrase. Like punctuation, they tell the listener whether it's a full stop, a comma or a surprise."
+        ),
+        chips(
+          CADENCES.map((c) => ({ value: c.id, label: c.name })),
+          st.cad,
+          (v) => {
+            st.cad = v;
+            redraw();
+          }
+        ),
+        progRow(cadChords, "prog-cad", -1, null, true),
+        playBtn(" Hear the " + cad.name.toLowerCase() + " cadence", () => playProg(cadChords, "prog-cad", 1)),
+        el("p", "learn-callout", cad.about),
+        el(
+          "p",
+          "",
+          "Tonic's Live view uses the same idea to name the key: the chord a song keeps resolving to is usually I."
+        )
+      );
+    },
+  },
+  {
+    id: "rhythm",
+    title: "Rhythm and time",
+    blurb: "Beats, tempo, time signatures and taals",
+    render(box, st, redraw) {
+      if (st.bpm === undefined) st.bpm = 90;
+      if (st.meter === undefined) st.meter = "44";
+      if (st.taal === undefined) st.taal = "keherwa";
+      const meter = METERS.find((m) => m.id === st.meter);
+      const taal = TAALS.find((t) => t.id === st.taal);
+      const beat = 60 / st.bpm;
+      const tempo = el("div", "learn-pick");
+      tempo.append(
+        el("span", "learn-pick-label", "Tempo"),
+        chips(
+          [
+            { value: 60, label: "60 · slow" },
+            { value: 90, label: "90 · medium" },
+            { value: 120, label: "120 · fast" },
+          ],
+          st.bpm,
+          (v) => {
+            st.bpm = v;
+            redraw();
+          }
+        )
+      );
+      const western = [
+        el("h3", "", "Time signatures"),
+        el(
+          "p",
+          "",
+          "Beats fall into repeating groups called <b>bars</b>, with the first beat of each bar the strongest. The <b>time signature</b> says how many beats a bar has: the top number counts them."
+        ),
+        chips(
+          METERS.map((m) => ({ value: m.id, label: m.name })),
+          st.meter,
+          (v) => {
+            st.meter = v;
+            redraw();
+          }
+        ),
+        beatRow("meter", meter.groups, null, null),
+        playBtn(" Play two bars of " + meter.name, () =>
+          playBeats("meter", meter.groups, beatLevels(meter.groups), meter.fast ? beat / 2 : beat, 2)
+        ),
+        el("p", "learn-callout", meter.about + " Count along: " + meter.count + "."),
+      ];
+      const taals = [
+        el("h3", "", "Taals"),
+        el(
+          "p",
+          "",
+          "Indian music counts in <b>taals</b>: a cycle of beats (<b>matras</b>) split into sections (<b>vibhags</b>). The first beat, <b>sam</b> (X), is where phrases land, and every cycle comes back to it. Each vibhag starts with a clap (<b>tali</b>, numbered) or a wave of the hand (<b>khali</b>, 0). The syllables underneath are the <b>bols</b> a tabla plays, the taal's basic <b>theka</b>."
+        ),
+        chips(
+          TAALS.map((t) => ({ value: t.id, label: t.name + " · " + t.bols.length })),
+          st.taal,
+          (v) => {
+            st.taal = v;
+            redraw();
+          }
+        ),
+        beatRow("taal", taal.groups, taal.marks, taal.bols),
+        playBtn(" Play one cycle of " + taal.name, () =>
+          playBeats("taal", taal.groups, beatLevels(taal.groups, taal.marks), beat, 1)
+        ),
+        el("p", "learn-callout", taal.about),
+      ];
+      box.append(
+        el("h3", "", "The beat and the tempo"),
+        el(
+          "p",
+          "",
+          "The <b>beat</b> is the steady pulse you tap your foot to. <b>Tempo</b> is how fast it goes, in beats per minute (BPM): 60 is one a second, a slow ballad; 120 is a brisk walk."
+        ),
+        tempo,
+        // Sargam users see taals first.
+        ...(indian() ? taals.concat(western) : western.concat(taals)),
+        el(
+          "p",
+          "",
+          "To practise, each song in Sets can keep its own tempo, and the Tools tab has a metronome."
         )
       );
     },

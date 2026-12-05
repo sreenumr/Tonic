@@ -3697,6 +3697,101 @@ select:focus-visible {
   color: var(--accent-2);
 }
 
+/* Progressions: chord boxes, four to a row (the 12-bar blues makes three). */
+.learn-prog {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.learn-degree.cad {
+  border-color: var(--line-strong);
+  border-style: dashed;
+}
+
+.learn-degree.now {
+  background: #f5a524;
+  border-color: #f5a524;
+  color: #10131a;
+}
+
+.learn-degree.now span {
+  color: #10131a;
+}
+
+/* Rhythm: beats in groups, marks (X 2 0 3) above, bols below. */
+.learn-beats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.learn-beat-group {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.learn-beat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 30px;
+}
+
+.learn-beat-mark {
+  height: 14px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f5a524;
+}
+
+.learn-beat-dot {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 750;
+  transition: background 0.08s, transform 0.08s;
+}
+
+.learn-beat.stress .learn-beat-dot {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.learn-beat.one .learn-beat-dot {
+  background: var(--accent);
+  color: #fff;
+}
+
+.learn-beat-dot.khali {
+  background: transparent !important;
+  border: 2px dashed var(--text-3);
+  color: var(--text-2) !important;
+}
+
+.learn-beat.now .learn-beat-dot {
+  background: #f5a524 !important;
+  border-color: #f5a524;
+  color: #10131a !important;
+  transform: scale(1.12);
+}
+
+.learn-beat-bol {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-3);
+}
+
 /* ---------- Desktop: dock in the top bar, slim song cards ----------
    The bottom bar's status, main button and toggles sit between the brand
    and the tabs, and each song's note and tempo share its title row, so more
