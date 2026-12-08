@@ -3,7 +3,7 @@
 // endpoints (/api/analyze, /ws) untouched - those need a live server, and
 // a WebSocket upgrade can't be intercepted by a service worker anyway.
 
-const CACHE_NAME = "tonic-shell-v11";
+const CACHE_NAME = "tonic-shell-v12";
 const SHELL_FILES = [
   "/",
   "/style.css",
