@@ -27,12 +27,14 @@ same detection engine and frontend.
   just that one. Adjustable A4 reference (415 to 466 Hz). Pitch is found in
   Go (YIN, under 1 cent of error); the needle is smoothed and ignores
   one-off glitches.
-- **Learn**: eight short music-theory lessons (notes, intervals, scales
+- **Learn**: nine short music-theory lessons (notes, intervals, scales
   (major, minor, major and minor pentatonic), relative keys, building
-  chords, chords in a key, progressions and cadences, rhythm and time) with
-  a piano or guitar diagram you can tap to hear. Progressions (I–V–vi–IV,
-  ii–V–I, 12-bar blues and more) play in any key with each chord lit in
-  turn; the rhythm lesson clicks through time signatures and taals (Dadra,
+  chords, chords in a key, progressions and cadences, colour chords, rhythm
+  and time) with a piano or guitar diagram you can tap to hear. Progressions
+  (I–V–vi–IV, ii–V–I, 12-bar blues and more) play in any key with each chord
+  lit in turn. The colour-chords lesson decodes names like Em7, Asus2 and
+  Dm(add9), plays each against its plain chord, and lists the colour
+  versions of each chord that stay inside a chosen key. The rhythm lesson clicks through time signatures and taals (Dadra,
   Keherwa, Rupak, Teentaal, with sam/tali/khali marks and theka bols). On guitar, scales run through one hand position from the low E
   string to the high E and back, each fret lit as it sounds. Note names switch
   between Western (C D E) and Indian sargam (Sa Re Ga, with Sa on the key's

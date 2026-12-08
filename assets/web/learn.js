@@ -445,6 +445,83 @@ const CHORD_TYPES = [
   { id: "m7", name: "Minor 7th", sym: "m7", iv: [0, 3, 7, 10], deg: ["1", "♭3", "5", "♭7"] },
 ];
 
+// Colour chords: a plain triad with a note added or swapped. base = the
+// triad it colours ("sus" fits a major or a minor chord: it has no 3rd);
+// spell = semitones from the root to the major key its notes are spelled
+// from; rn = what it adds to a Roman numeral.
+const COLOURS = [
+  {
+    id: "m7", sym: "m7", say: " minor seven", base: "min", spell: 3, rn: "7",
+    iv: [0, 3, 7, 10], deg: ["1", "♭3", "5", "♭7"],
+    why: "A minor chord plus the 7th. A bare <b>7</b> always means the <b>♭7</b>, a whole step below the root.",
+    sound: "Softer and smoother than plain minor, less sad.",
+    when: "Almost any minor chord can become m7 and stay in the key. <b>ii7 – V7 – I</b> is the backbone of jazz, R&amp;B and many film songs.",
+  },
+  {
+    id: "7", sym: "7", say: " seven", base: "maj", spell: 5, rn: "7",
+    iv: [0, 4, 7, 10], deg: ["1", "3", "5", "♭7"],
+    why: "A major chord plus the ♭7. It's called the <b>dominant 7th</b> because it occurs naturally on V, the dominant.",
+    sound: "Bluesy and restless. It leans hard toward the chord a 5th below it.",
+    when: "On <b>V</b>, just before going home (G7 → C). The blues uses it on every chord. If a sheet has a 7 chord that isn't in the key (A7 in G major), it's pushing toward the chord a 5th below (D).",
+  },
+  {
+    id: "maj7", sym: "maj7", say: " major seven", base: "maj", spell: 0, rn: "maj7",
+    iv: [0, 4, 7, 11], deg: ["1", "3", "5", "7"],
+    why: "<b>maj</b> says the 7th is the natural one, only a half step below the root, not the ♭7 a bare 7 would mean.",
+    sound: "Dreamy, soft, a little wistful.",
+    when: "On <b>I</b> or <b>IV</b> in slow songs, ballads, bossa nova and neo-soul. It doesn't fit on V: the 7th fights the pull home.",
+  },
+  {
+    id: "sus2", sym: "sus2", say: " sus two", base: "sus", spell: 0, rn: "sus2",
+    iv: [0, 2, 7], deg: ["1", "2", "5"],
+    why: "<b>sus</b> = suspended: the 3rd, the note that makes a chord major or minor, is taken out and the 2nd is played instead.",
+    sound: "Open and airy: neither happy nor sad.",
+    when: "In place of a major <i>or</i> minor chord, since it has no 3rd. Great for intros and ringing guitar parts. It often settles back to the plain chord (Asus2 → A).",
+  },
+  {
+    id: "sus4", sym: "sus4", say: " sus four", base: "sus", spell: 0, rn: "sus4",
+    iv: [0, 5, 7], deg: ["1", "4", "5"],
+    why: "Suspended again: the 3rd is swapped for the 4th.",
+    sound: "Tension: the 4th wants to fall a half step to the 3rd.",
+    when: "Just before the plain chord: Dsus4 → D. Very common on V at the end of a phrase: Gsus4 → G → C.",
+  },
+  {
+    id: "add9", sym: "add9", say: " add nine", base: "maj", spell: 0, rn: "add9",
+    iv: [0, 4, 7, 14], deg: ["1", "3", "5", "9"],
+    why: "The <b>9</b> is the 2nd note of the scale, an octave up. <b>add</b> means add just that note, no 7th. Unlike sus2, the 3rd stays, so it is still clearly major.",
+    sound: "Bright and shimmering.",
+    when: "In place of a major chord on I, IV or V. Acoustic pop and worship songs use Cadd9 and Gadd9 all the time.",
+  },
+  {
+    id: "madd9", sym: "m(add9)", say: " minor add nine", base: "min", spell: 3, rn: "(add9)",
+    iv: [0, 3, 7, 14], deg: ["1", "♭3", "5", "9"],
+    why: "A minor chord with the 9 added. Written Dm(add9) or Dmadd9.",
+    sound: "Sad but beautiful: the 9 rubs gently against the minor 3rd.",
+    when: "In place of a minor chord in a slow, emotional passage. In a major key it fits <b>ii</b> and <b>vi</b>; on iii the 9 is outside the key.",
+  },
+  {
+    id: "6", sym: "6", say: " six", base: "maj", spell: 0, rn: "6",
+    iv: [0, 4, 7, 9], deg: ["1", "3", "5", "6"],
+    why: "A major chord plus the 6th note of the scale.",
+    sound: "Sweet, settled, a bit vintage.",
+    when: "As a final chord, or on I when maj7 sounds too dreamy. Common in older pop, swing and jazz.",
+  },
+  {
+    id: "9", sym: "9", say: " nine", base: "maj", spell: 5, rn: "9",
+    iv: [0, 4, 7, 10, 14], deg: ["1", "3", "5", "♭7", "9"],
+    why: "A bare 9 (or 11, 13) means keep stacking: it <i>includes</i> the ♭7. So G9 has an F; Gadd9 doesn't.",
+    sound: "Rich and funky: a fuller dominant 7th.",
+    when: "Where a 7 chord would go: on V, or in funk and blues grooves.",
+  },
+  {
+    id: "m7b5", sym: "m7♭5", say: " minor seven flat five", base: "dim", spell: 1, rn: "ø7",
+    iv: [0, 3, 6, 10], deg: ["1", "♭3", "♭5", "♭7"],
+    why: "A diminished triad plus the ♭7, also called <b>half-diminished</b> (ø). It's the vii chord of a major key with a 7th added.",
+    sound: "Dark and unsettled, but softer than plain diminished.",
+    when: "On vii in a major key, or on ii in a minor key, leading to V: Bm7♭5 → E7 → Am.",
+  },
+];
+
 function scalePcs(root, minor) {
   return (minor ? MINOR : MAJOR).map((iv) => mod12(root + iv));
 }
@@ -1136,6 +1213,170 @@ const LESSONS = [
           "p",
           "",
           "Tonic's Live view uses the same idea to name the key: the chord a song keeps resolving to is usually I."
+        )
+      );
+    },
+  },
+  {
+    id: "colour",
+    title: "Colour chords",
+    blurb: "Em7, Asus2, Dm(add9): what the names mean and when to play them",
+    render(box, st, redraw) {
+      if (st.root === undefined) st.root = 4;
+      if (st.type === undefined) st.type = "m7";
+      if (st.key === undefined) st.key = 0;
+      if (st.deg === undefined) st.deg = 1;
+      const type = COLOURS.find((c) => c.id === st.type);
+      const ctx = { root: st.root, spell: mod12(st.root + type.spell) };
+      const name = letter(st.root, ctx) + type.sym;
+      const pcs = type.iv.map((iv) => mod12(st.root + iv));
+      const midis = chordMidis(st.root, type.iv);
+      const plainIv = { maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6], sus: [0, 4, 7] }[type.base];
+      const plainName = letter(st.root, ctx) + { maj: "", min: "m", dim: "°", sus: "" }[type.base];
+
+      box.append(
+        el("h3", "", "Plain chords with a little extra"),
+        el(
+          "p",
+          "",
+          "Triads (major, minor, diminished) are the plain version of every chord. Colour chords keep the same root and the same job in the song, but add or swap one note for a different flavour. The name is just the recipe."
+        ),
+        el("h3", "", "Reading a chord name"),
+        el(
+          "ul",
+          "learn-list",
+          "<li>The letter is the <b>root</b>. Nothing after it = major; <b>m</b> = minor.</li>" +
+            "<li>Numbers count up the major scale from the root: 2, 4, 6, 7. Past the octave they repeat: <b>9 = 2</b>, <b>11 = 4</b>, <b>13 = 6</b>, just higher.</li>" +
+            "<li>A bare <b>7</b> is the ♭7. <b>maj7</b> is the natural 7th.</li>" +
+            "<li>A bare <b>9</b>, 11 or 13 includes the 7th too. <b>add</b> adds only that one note.</li>" +
+            "<li><b>sus</b> takes the 3rd out and puts the 2nd or 4th in its place.</li>" +
+            "<li>A slash names the bass note: <b>C/G</b> is a C chord with G as the lowest note.</li>"
+        ),
+        el("h3", "", "Hear the difference"),
+        chips(
+          COLOURS.map((c) => ({ value: c.id, label: letter(st.root, { root: st.root, spell: mod12(st.root + c.spell) }) + c.sym })),
+          st.type,
+          (v) => {
+            st.type = v;
+            redraw();
+          }
+        ),
+        rootPicker(st, redraw),
+        el(
+          "p",
+          "learn-callout chord-callout",
+          "<span class='learn-chord'>" +
+            name +
+            "</span> " +
+            pcs.map((pc, i) => labelHTML(pc, ctx) + "<small>" + type.deg[i] + "</small>").join(" ")
+        ),
+        diagram({
+          ctx,
+          marks: (m, pc) => {
+            if (S.inst === "piano") {
+              // The 9 can land past the top of the keyboard: show it an octave down.
+              const on = midis.includes(m) || midis.some((x) => x > 72 && x - 12 === m);
+              return on ? { kind: m === midis[0] ? "root" : "on" } : null;
+            }
+            return pcs.includes(pc) ? { kind: pc === st.root ? "root" : "on" } : null;
+          },
+        }),
+        playBtn(" " + plainName + ", then " + name, () => {
+          playNote(baseMidi(st.root) - 12, 0);
+          playChord(chordMidis(st.root, plainIv));
+          setTimeout(() => {
+            playNote(baseMidi(st.root) - 12, 0);
+            playChord(midis);
+          }, 1400);
+          return 3;
+        }),
+        el(
+          "ul",
+          "learn-list",
+          "<li><b>Say it:</b> “" + letter(st.root, ctx) + type.say + "”</li>" +
+            "<li><b>Why the name:</b> " + type.why + "</li>" +
+            "<li><b>Sound:</b> " + type.sound + "</li>" +
+            "<li><b>When:</b> " + type.when + "</li>"
+        )
+      );
+
+      // Which colour versions of each chord stay inside the key.
+      const kctx = { root: st.key };
+      const scale = scalePcs(st.key, false);
+      const chords = diatonic(st.key, false);
+      const d = chords[st.deg];
+      const fits = COLOURS.filter(
+        (c) => (c.base === d.q || c.base === "sus") && c.iv.every((iv) => scale.includes(mod12(d.pc + iv)))
+      );
+      const keyPick = {
+        get root() {
+          return st.key;
+        },
+        set root(v) {
+          st.key = v;
+        },
+      };
+      box.append(
+        el("h3", "", "Which colours fit this song"),
+        el(
+          "p",
+          "",
+          "A safe swap uses only notes of the song's key. Pick the key, then a chord, to see its colour versions that stay in the key:"
+        ),
+        rootPicker(keyPick, redraw)
+      );
+      const row = el("div", "learn-degrees");
+      chords.forEach((c, i) => {
+        const b = el("button", "learn-degree q-" + c.q + (i === st.deg ? " on" : ""));
+        b.type = "button";
+        b.innerHTML = "<span>" + c.roman + "</span><b>" + chordName(c.pc, c.q, kctx) + "</b>";
+        b.addEventListener("click", () => {
+          st.deg = i;
+          redraw();
+          playChordFull(c);
+        });
+        row.appendChild(b);
+      });
+      const swaps = el("div", "learn-prog colour-swaps" + (fits.length > 4 ? " long" : ""));
+      fits.forEach((c) => {
+        const b = el("button", "learn-degree");
+        b.type = "button";
+        const roman = d.roman.replace("°", "") + c.rn;
+        b.innerHTML = "<span>" + roman + "</span><b>" + letter(d.pc, kctx) + c.sym + "</b>";
+        b.addEventListener("click", () => {
+          playNote(baseMidi(d.pc) - 12, 0);
+          playChord(chordMidis(d.pc, c.iv));
+        });
+        swaps.appendChild(b);
+      });
+      box.append(
+        row,
+        fits.length
+          ? swaps
+          : el("p", "learn-hint", "No colour chord from this list stays inside the key here."),
+        el(
+          "p",
+          "learn-callout",
+          "Each of these can stand in for <b>" +
+            chordName(d.pc, d.q, kctx) +
+            "</b> wherever the song plays it, because every note is in " +
+            keyName(st.key, false) +
+            ". Tap one to hear it."
+        ),
+        el("h3", "", "When to reach for colour"),
+        el(
+          "ul",
+          "learn-list",
+          "<li><b>Long, held chords and slow songs.</b> Colour needs time to be heard.</li>" +
+            "<li><b>Intros and endings.</b> sus2 or add9 to open; 6 or maj7 for a soft last chord.</li>" +
+            "<li><b>Just before home.</b> V7, or Vsus4 → V, then I.</li>" +
+            "<li><b>Keep it plain</b> for fast changes, hard strumming, or when singers need a clear chord to find their note.</li>" +
+            "<li><b>Don't overdo it.</b> One or two colour chords in a section is usually plenty.</li>"
+        ),
+        el(
+          "p",
+          "learn-callout",
+          "Can't play a chord on a song sheet? Play the plain chord with the same root, keeping the <b>m</b> if there is one: Em7 → Em, Asus2 → A (or Am, whichever the song uses), Dm(add9) → Dm, G9 → G. You lose the colour, never the right harmony."
         )
       );
     },
