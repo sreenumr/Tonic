@@ -30,6 +30,16 @@ android/.idea/
 # Claude Code local settings
 .claude/settings.local.json
 
+# Aider (local tooling: config, conventions, handoff notes, chat history, caches)
+.aider*
+CONVENTIONS.md
+AIDER_HANDOFF.md
+
+# Android release signing (keystore and its passwords must never be committed)
+*.jks
+*.keystore
+android/keystore.properties
+
 # OS
 .DS_Store
 Thumbs.db
