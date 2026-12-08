@@ -105,6 +105,16 @@ function buildCircle(fields) {
       seg.appendChild(roman);
 
       const select = () => {
+        // Nothing detected and not listening: the tap picks the key to show
+        // (tap the same chord again to clear it). Otherwise it shows the
+        // chord's notes and its role in the detected key.
+        if (!fields.cofDetected && canExplore(fields)) {
+          const same = !!fields.cofManual && fields.cofManual.ring === ring && fields.cofManual.pos === pos;
+          fields.cofManual = same ? null : { ring, pos };
+          fields.cofSelected = fields.cofManual;
+          renderCircle(fields, fields.cofResult || {});
+          return;
+        }
         fields.cofSelected = { ring, pos };
         updateCircleCaption(fields);
       };
@@ -129,6 +139,23 @@ function buildCircle(fields) {
   fields.fifthsWrap.appendChild(svg);
   fields.cofSelected = null;
   fields.cofKeyInfo = null;
+  fields.cofManual = null; // { ring, pos } of a key tapped by hand
+  fields.cofDetected = false;
+  fields.cofLive = false; // the Live panel can only be explored while the mic is off
+  fields.cofResult = null;
+}
+
+/** Keys can be picked by hand on the File panel, and on Live while not listening. */
+function canExplore(fields) {
+  return !(fields.cofLive && liveSession);
+}
+
+/** The key a tapped circle segment stands for, as { pc, minor, name }. */
+function manualKey(sel) {
+  const minor = sel.ring === "minor";
+  const majorPc = cofMajorPc(sel.pos);
+  const label = minor ? COF_MINOR[sel.pos].slice(0, -1) : COF_MAJOR[sel.pos];
+  return { pc: minor ? mod12(majorPc + 9) : majorPc, minor, name: label + (minor ? " minor" : " major") };
 }
 
 /** Parses "C# Major" / "A Minor" into { pc, minor }. */
@@ -141,7 +168,15 @@ function parseKey(name) {
 }
 
 function renderCircle(fields, result) {
-  const key = parseKey(result.topScale);
+  fields.cofResult = result;
+  const detected = parseKey(result.topScale);
+  fields.cofDetected = !!detected;
+  // A detected key, or listening for one, takes over from a hand-picked key.
+  if ((detected || !canExplore(fields)) && fields.cofManual) {
+    fields.cofManual = null;
+    fields.cofSelected = null;
+  }
+  const key = detected || (fields.cofManual && manualKey(fields.cofManual));
   fields.cofKeyInfo = key;
 
   // Wedge centre: the position of the key's (relative) major.
@@ -175,12 +210,14 @@ function renderCircle(fields, result) {
   }
 
   if (key) {
-    fields.cofKey.textContent = result.topScale.replace(" Major", " major").replace(" Minor", " minor");
+    fields.cofKey.textContent = detected
+      ? result.topScale.replace(" Major", " major").replace(" Minor", " minor")
+      : key.name;
     const dimPc = key.minor ? key.pc + 2 : key.pc + 11;
     fields.cofSub.textContent = (key.minor ? "ii°" : "vii°") + " = " + SHARP_SPELL[mod12(dimPc)] + "dim";
   } else {
     fields.cofKey.textContent = cc ? cc.name || chordLabel(cc) : "—";
-    fields.cofSub.textContent = "finding the key…";
+    fields.cofSub.textContent = canExplore(fields) ? "tap a key" : "finding the key…";
   }
   updateCircleCaption(fields);
 }
@@ -195,6 +232,8 @@ function updateCircleCaption(fields) {
   if (!sel) {
     fields.fifthsCaption.textContent = fields.cofKeyInfo
       ? "Blue wedge = chords in this key · tap any chord for its notes"
+      : canExplore(fields)
+      ? "Tap a key to light up its chords"
       : "Neighbours on the circle sound good together · tap a chord";
     return;
   }
@@ -202,6 +241,11 @@ function updateCircleCaption(fields) {
   const majorPc = cofMajorPc(sel.pos);
   const rootPc = minor ? mod12(majorPc + 9) : majorPc;
   const name = minor ? COF_MINOR[sel.pos] : COF_MAJOR[sel.pos];
+  if (fields.cofManual) {
+    fields.fifthsCaption.textContent =
+      triadNotes(rootPc, minor, sel.pos).join(" · ") + "  —  blue = chords in " + manualKey(sel).name + " · tap again to clear";
+    return;
+  }
   const roman = fields.cofSegs[sel.ring][sel.pos].roman.textContent;
   fields.fifthsCaption.textContent =
     name + " (" + (minor ? "minor" : "major") + "): " + triadNotes(rootPc, minor, sel.pos).join(" · ") +
@@ -334,6 +378,7 @@ function renderResult(container, result, state) {
   }
 
   renderNotes(fields, result.notes);
+  fields.cofLive = live;
   renderCircle(fields, result);
 
   // Chords in key (only rebuilt when the key or level changes).
@@ -578,6 +623,7 @@ function resetLivePanel() {
   liveKeyLock.musicS = 0;
   liveKeyLock.lastT = 0;
   liveKeyLock.found = false;
+  if (liveResults._resultNodes) liveResults._resultNodes.cofManual = null; // listening again: the mic decides
   renderResult(liveResults, {}, livePanelState);
 }
 
